@@ -46,7 +46,7 @@
 /* global GameScene, Phaser */
 
 // (2026-10-18) 'b': las tres salidas abiertas a los mapas nuevos (Maps/salvaje.json).
-const SALVAJE_V = '20261019a';   // (2026-10-19) el agua ya no deja pisar la orilla
+const SALVAJE_V = '20261128a';   // (2026-11-28) árboles del motor (tools/gf_arboles_antiguos.py); (10-19) el agua ya no deja pisar la orilla
 const SALVAJE_ARBOLES = ['abedul', 'abeto', 'arbol_ancestral', 'arbol_seco', 'cerezo', 'pino',
   'roble_ancho', 'roble_curvado', 'roble_otono', 'roble_redondo'];
 // Al volver al pueblo: en su camino del borde oeste, un poco hacia dentro.
@@ -202,6 +202,7 @@ class SalvajeScene extends GameScene {
     // (2026-10-26) El tronco dibujado encima de su choque (gf-troncos.js):
     // el roble curvado lo tiene 31 px a un lado y se atravesaba.
     if (window.GFTroncos) window.GFTroncos.ajustar(this, this._arboles);
+    this._montarSombras();
 
     // ── El jugador ─────────────────────────────────────────────────────────
     let inicio = this._puntoDeAparicion();
@@ -382,7 +383,8 @@ class SalvajeScene extends GameScene {
       const k = (o.width || 166) / 128;
       const spr = this.add.image(x, y, clave).setOrigin(0.5, 1).setScale(k).setDepth(y);
       spr.setData('optimized', true); window.GFGraphics?.registrar?.(spr.scene,spr);
-      const sombra = this.add.image(x + 6, y - 4, 'sv_sombra_arbol').setScale(k * 0.95).setDepth(2).setAlpha(0.9);
+      // (2026-11-28) Con gf-sombras, la sombra PROYECTADA del pueblo (_montarSombras); la elipse, de respaldo.
+      const sombra = window.GFSombras ? null : this.add.image(x + 6, y - 4, 'sv_sombra_arbol').setScale(k * 0.95).setDepth(2).setAlpha(0.9);
       this._arboles.push({ spr, sombra, x, y, visible: true });
       window.GFRecorte?.anadir?.(this, spr, [sombra]);   // (2026-11-24) con su sombra: ver _recortarArboles
     });
@@ -406,9 +408,22 @@ class SalvajeScene extends GameScene {
       if (ve !== a.visible) {
         a.visible = ve;
         a.spr.setVisible(ve);
-        a.sombra.setVisible(ve);
+        if (a.sombra) a.sombra.setVisible(ve);
       }
     }
+  }
+
+  /**
+   * (2026-11-28) LAS SOMBRAS DEL PUEBLO: "las sombras que tiene el mapa no las
+   * tienen los 7 mapas ni los antiguos". Las proyectadas de GameScene
+   * (gf-sombras.js), para cada árbol y la cabaña del cazador; se le pasan
+   * (`extra`) porque aquí salen de un bucle. Como en las zonas (ZonasScenes).
+   */
+  _montarSombras() {
+    if (!window.GFSombras || !window.GFSombras.montar) return;
+    const extra = (this._arboles || []).map((a) => ({ spr: a.spr, largo: 0.6, alfa: 1, mece: true }));
+    if (this._cabana) extra.push({ spr: this._cabana, largo: 0.5, alfa: 0.9, mece: false });
+    try { window.GFSombras.montar(this, { extra, porFrame: 24, cercaPrimero: true }); } catch (e) { console.warn('🌲 sombras:', e); }
   }
 
   /** ¿En la zona PvP? (la capa `zonas` del mapa: todo lo que queda al oeste del río) */
@@ -612,7 +627,7 @@ class SalvajeScene extends GameScene {
     try { if (window.GFSalvaje) window.GFSalvaje.desmontar(this); } catch (e) {}
     try { this.cleanupScene(); } catch (e) { console.warn('limpieza del mapa salvaje:', e); }
     console.log('🌲 apagando el mapa salvaje');
-    (this._arboles || []).forEach((a) => { try { a.spr.destroy(); a.sombra.destroy(); } catch (e) {} });
+    (this._arboles || []).forEach((a) => { try { a.spr.destroy(); if (a.sombra) a.sombra.destroy(); } catch (e) {} });
     this._arboles = [];
     (this._puenteImgs || []).forEach((im) => { try { im.destroy(); } catch (e) {} });
     this._puenteImgs = [];

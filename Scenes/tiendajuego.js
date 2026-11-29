@@ -10679,7 +10679,7 @@ startShopTutorial() {
     this._guideToExit();
   } else if (step === 3) {
     // Fase de compra del hacha de madera: mensaje + camino al NPC.
-    this._showTutorialBanner('Now go and buy a wood axe. Click the NPC to open the shop.');
+    this._showTutorialBanner('Now go and buy a wood axe. 🎁 The tutorial gives you your first one for free. Click the NPC to open the shop.');
     this._setTutorialTarget(685, 1520);
     this._ensureTutorialPathTimer();
   }
@@ -10696,7 +10696,7 @@ _guideToExit() {
 // Mensaje 1 de la tienda (con la lista de compra). Reutilizado si el jugador
 // responde ✗ en la confirmación.
 _showStoreBuyMessage() {
-  this._showTutorialBanner('We are in the main shop of Grassland Forest, likewise inside the shop. If you click the NPC you can open the shop, where you can buy and sell. Go and buy a watering can, some pruning shears and 4 bags of carrot seeds.');
+  this._showTutorialBanner('We are in the main shop of Grassland Forest, likewise inside the shop. If you click the NPC you can open the shop, where you can buy and sell. Go and buy a watering can, some pruning shears and 4 bags of carrot seeds. 🎁 They are a tutorial gift: they cost you nothing.');
 }
 
 // Llamado desde tienda_sistema.close(): al cerrar la tienda durante la fase de
@@ -11066,8 +11066,12 @@ _showTutorialBanner(text) {
     'position:fixed', 'left:50%', 'transform:translateX(-50%)',
     'width:min(92vw,760px)', 'box-sizing:border-box',
     'background:rgba(11,61,46,0.94)', 'border:3px solid #ffd23f', 'border-radius:14px',
-    'padding:14px 46px 14px 18px', 'z-index:99999', 'color:#fff',
-    'font-family:Arial,sans-serif', 'font-size:clamp(13px,3.6vw,18px)', 'line-height:1.35',
+    // (2026-11-28) A la altura del HUD (1000), como en GameScene desde el 11-25: en 99999 tapaba
+    // la tienda (1001) en el teléfono. Los paneles van delante; el cartel, sobre el juego.
+    // (2026-11-28) La letra por vmin: en el teléfono apaisado (360 de alto) iba a 18 px y el cartel
+    // ocupaba un tercio de la pantalla.
+    'padding:14px 46px 14px 18px', 'z-index:1000', 'color:#fff',
+    'font-family:Arial,sans-serif', 'font-size:clamp(13px,3.6vmin,18px)', 'line-height:1.35',
     'text-align:center', 'box-shadow:0 6px 24px rgba(0,0,0,0.45)',
     'max-height:40vh', 'overflow:auto', 'pointer-events:auto'
   ].join(';');
@@ -11106,6 +11110,8 @@ _positionTutorialBanner() {
     if (rect.height > 0) bottom = Math.max(12, window.innerHeight - rect.top + 12);
   }
   el.style.bottom = bottom + 'px';
+  // (2026-11-28) Sin tapar la columna de botones redondos ni el chat (gf-hud-ajuste.js).
+  try { if (window.GFHudAjuste && window.GFHudAjuste.encajarCartel) window.GFHudAjuste.encajarCartel(el); } catch (e) {}
 }
 
 _hideTutorialBanner() {
@@ -12621,6 +12627,8 @@ async _doConsume(itemId, qty, info) {
       this.actualizarBarraComida(Math.min(100, (this.comidaPorcentaje || 0) + total));
     }
     if (this.notifications) this.notifications.show('Consumed ' + consumed + ' · +' + total + ' ' + (info.isWater ? 'Water' : 'Food'), 'success');
+    // (2026-11-29) Que se vea en la boca del personaje, aquí y a los demás de la sala (gf-comer.js).
+    try { if (window.GFComer) window.GFComer.comi(this, itemId, consumed); } catch (_) {}
     this.queuedAction && this.queuedAction({ type: 'forSpam2' });
   } finally {
     this._consumingItem = false;

@@ -70,6 +70,8 @@
 class BattleScene extends Phaser.Scene {
   static ATLAS = 'bz_obj';
   static VERSION_ARTE = '20261115a';
+  // (2026-11-29) El atlas de objetos va aparte: lleva la poción de fuerza (tools/atlas-arena-anadir.py).
+  static VERSION_OBJETOS = '20261129a';
   static ARENAS = ['pradera', 'ruinas', 'rio', 'nieve', 'canon'];
   static RETRATO_MASCOTA = './Game/Sprites/mascota/derecha/run_1.png';
   static ICONOS = './Game/Source/arena/';
@@ -129,8 +131,16 @@ class BattleScene extends Phaser.Scene {
     escudo:   { foto: 'escudo',   brillo: 0x66baff },
     rapidez:  { foto: 'rapidez',  brillo: 0x7bf0d4 },
     municion: { foto: 'municion', brillo: 0xffc777 },
-    super:    { foto: 'super',    brillo: 0xcd8cff }
+    super:    { foto: 'super',    brillo: 0xcd8cff },
+    fuerza:   { foto: 'fuerza',   brillo: 0xff6a4a }      // (2026-11-29) la poción de fuerza
   };
+
+  /* (2026-11-29) LA CÁMARA, SUAVE. `suave`: lo rápido que alcanza a su sitio
+     (por segundo: 6,5 es lo mismo que el seguimiento de los mapas,
+     startFollow 0.1 a 60 fps, pero igual a 30 que a 144 fps). `adelantoS`:
+     cuánto mira por delante de hacia donde andas (lo que andas en ese tiempo),
+     hasta `adelantoMax` px. */
+  static CAMARA = { suave: 6.5, adelantoS: 0.3, adelantoMax: 30 };
 
   /* Cómo se dibuja cada tipo de bala: pieza de pixel art de gf-batalla-arte
      (`x_…`) o fotograma del atlas de la arena. `giro` = cuánto hay que girar
@@ -237,7 +247,9 @@ class BattleScene extends Phaser.Scene {
     this.quedan = 0;
     this.gas = null;
     this._gasPintado = -1;
+    this._gasSobran = null;
     this._gasAlfa = 0;
+    this._camaraMov = null;
     this._camaraGolpeEn = -Infinity;
     this._camaraRetroceso = { x: 0, y: 0 };
     this._camaraAnticipo = { x: 0, y: 0 };
@@ -291,9 +303,9 @@ class BattleScene extends Phaser.Scene {
   }
 
   preload() {
-    const v = '?v=' + BattleScene.VERSION_ARTE;
     if (!this.textures.exists(BattleScene.ATLAS)) {
-      this.load.atlas(BattleScene.ATLAS, './Game/MAPAS/arena/objetos.png' + v, './Game/MAPAS/arena/objetos.json' + v);
+      const vo = '?v=' + BattleScene.VERSION_OBJETOS;
+      this.load.atlas(BattleScene.ATLAS, './Game/MAPAS/arena/objetos.png' + vo, './Game/MAPAS/arena/objetos.json' + vo);
     }
     // El perro, siempre: es tu luchador y el de cualquier otro jugador.
     for (let i = 1; i <= 4; i++) {
@@ -697,7 +709,15 @@ class BattleScene extends Phaser.Scene {
     if (this._revisarOrientacion) this._revisarOrientacion();
   }
 
-  /** La cámara sigue a tu perro (o, caído, a quien sigue en pie), sin salirse del dibujo. */
+  /** La cámara sigue a tu perro (o, caído, a quien sigue en pie), sin salirse del dibujo.
+   *
+   *  (2026-11-29) "La cámara de batallas está muy tiesa y no es suave". Iba
+   *  pegada al perro: cada fotograma recorría un 20 % de lo que le faltaba, así
+   *  que cada corrección del servidor, cada empujón y cada frenazo movía la
+   *  pantalla entera de golpe, y al correr el perro se quedaba detrás del centro.
+   *  Ahora se acerca como un muelle suave (CAMARA.suave, sin depender de los
+   *  fps) y mira un poco hacia donde andas; al pararte vuelve poco a poco. Con
+   *  "reducir movimiento", sin adelanto. */
   _camara(dt) {
     const yo = this.vistas.get(this.yoId);
     let foco = null;
@@ -716,17 +736,39 @@ class BattleScene extends Phaser.Scene {
     const anticipo = this._camaraAnticipo, retro = this._camaraRetroceso;
     const apuntando = foco.yo && (this.apunte.mostrar || (this.apunte.raton && !this._tactil)) && !this._reducedMotion;
     const distancia = apuntando ? 22 : 0;
-    anticipo.x += (Math.cos(this.apunte.ang || 0) * distancia - anticipo.x) * Math.min(1, dt * 4);
-    anticipo.y += (Math.sin(this.apunte.ang || 0) * distancia - anticipo.y) * Math.min(1, dt * 4);
-    retro.x *= Math.max(0, 1 - dt * 14); retro.y *= Math.max(0, 1 - dt * 14);
-    let tx = foco.x + anticipo.x + retro.x, ty = foco.y - 8 + anticipo.y + retro.y;
+    const kA = 1 - Math.exp(-dt * 4);
+    anticipo.x += (Math.cos(this.apunte.ang || 0) * distancia - anticipo.x) * kA;
+    anticipo.y += (Math.sin(this.apunte.ang || 0) * distancia - anticipo.y) * kA;
+    const kR = Math.exp(-dt * 14);
+    retro.x *= kR; retro.y *= kR;
+    // Hacia dónde anda el que sigues (suavizado). Un salto —una corrección,
+    // un empujón fuerte, otro a quien seguir— no es andar: no cuenta.
+    const CAM = BattleScene.CAMARA;
+    const mov = this._camaraMov || (this._camaraMov = { id: null, px: 0, py: 0, vx: 0, vy: 0 });
+    if (mov.id !== foco.id || !(dt > 0)) { mov.id = foco.id; mov.vx = 0; mov.vy = 0; }
+    else {
+      const ivx = (foco.x - mov.px) / dt, ivy = (foco.y - mov.py) / dt;
+      if (Math.abs(ivx) < 400 && Math.abs(ivy) < 400) {
+        const kV = 1 - Math.exp(-dt * 5);
+        mov.vx += (ivx - mov.vx) * kV;
+        mov.vy += (ivy - mov.vy) * kV;
+      }
+    }
+    mov.px = foco.x; mov.py = foco.y;
+    let lx = 0, ly = 0;
+    if (!this._reducedMotion) {
+      lx = mov.vx * CAM.adelantoS; ly = mov.vy * CAM.adelantoS;
+      const largo = Math.hypot(lx, ly);
+      if (largo > CAM.adelantoMax) { lx *= CAM.adelantoMax / largo; ly *= CAM.adelantoMax / largo; }
+    }
+    let tx = foco.x + anticipo.x + lx + retro.x, ty = foco.y - 8 + anticipo.y + ly + retro.y;
     const vw = cam.width / this._zoom, vh = cam.height / this._zoom;
     const W = this.R.anchoPx, H = this.R.altoPx;
     tx = vw >= W ? W / 2 : Math.max(vw / 2, Math.min(W - vw / 2, tx));
     ty = vh >= H ? H / 2 : Math.max(vh / 2, Math.min(H - vh / 2, ty));
     if (!this._camaraCentro) this._camaraCentro = { x: tx, y: ty };
     const c = this._camaraCentro;
-    const k = Math.min(1, dt * 12);
+    const k = 1 - Math.exp(-dt * CAM.suave);
     c.x += (tx - c.x) * k;
     c.y += (ty - c.y) * k;
     cam.centerOn(c.x, c.y);
@@ -734,6 +776,7 @@ class BattleScene extends Phaser.Scene {
 
   _centrarCamara(x, y) {
     this._camaraCentro = null;
+    this._camaraMov = null;
     this.cameras.main.centerOn(x, y);
   }
 
@@ -841,7 +884,7 @@ class BattleScene extends Phaser.Scene {
     const x = conPos ? l.x : -1000, y = conPos ? l.y : -1000;
     const v = {
       id: l.id, datos: l, especie: l.especie || 'perro', yo: esYo,
-      x, y, hp: l.hp, maxHp: l.maxHp, potencia: l.potencia || 0, golpe: Number(l.golpe) || 12,
+      x, y, hp: l.hp, maxHp: l.maxHp, potencia: l.potencia || 0, fuerza: l.fuerza || 0, golpe: Number(l.golpe) || 12,
       vivo: l.vivo !== false, oculto: !conPos, enArbusto: false, mira: 1, cara: 0, dir: '',
       buffer: [], paso: 0, avance: 0, proximoQuieto: 0, ultX: x, ultY: y, huellaX: x, huellaY: y,
       golpeHasta: 0, retroceso: 0, ataqueHasta: 0, koPendiente: false, ultTexto: {}
@@ -916,7 +959,9 @@ class BattleScene extends Phaser.Scene {
     v.barraLuz = this.add.rectangle(-24, -7, 48, 2, 0xffffff, 0.28).setOrigin(0, 0.5);
     v.escudoBarra = this.add.rectangle(-24, -5, 0, 7, C.escudo, 0.85).setOrigin(0, 0.5);
     v.vidaTxt = this.add.text(0, -5, '', est(6, '#ffffff')).setOrigin(0.5, 0.5);
-    c.add([v.barraFondo, v.barra, v.barraLuz, v.escudoBarra, v.nombre, v.nivel, v.vidaTxt]);
+    // (2026-11-29) El ataque de más (huesos y pociones de fuerza), a la derecha de la barra.
+    v.ataqueTxt = this.add.text(28, -5, '', est(6, '#ff9a7a')).setOrigin(0, 0.5);
+    c.add([v.barraFondo, v.barra, v.barraLuz, v.escudoBarra, v.nombre, v.nivel, v.vidaTxt, v.ataqueTxt]);
     if (v.yo) {
       v.municion = [];
       for (let i = 0; i < 3; i++) {
@@ -955,6 +1000,27 @@ class BattleScene extends Phaser.Scene {
     if (v.escudoBarra.width !== esc) v.escudoBarra.width = esc;
     const txt = String(Math.max(0, Math.round(v.hp)));
     if (v.ultTexto.vida !== txt) { v.vidaTxt.setText(txt); v.ultTexto.vida = txt; }
+    if (v.ataqueTxt) {
+      const bono = this._bonoAtaque(v);
+      const at = bono > 0 ? '+' + bono + '%' : '';
+      if (v.ultTexto.ataque !== at) { v.ataqueTxt.setText(at); v.ultTexto.ataque = at; }
+    }
+  }
+
+  /** (2026-11-29) El ataque de más, en %: cada hueso un 10 % y cada poción de
+   *  fuerza un 15 %, multiplicados (como en el motor, multAtaque). */
+  _bonoAtaque(v) {
+    const r = this.reglasArena || {};
+    const h = Number.isFinite(r.huesoMult) ? r.huesoMult : 0.1;
+    const f = Number.isFinite(r.fuerzaMult) ? r.fuerzaMult : 0.15;
+    return Math.round(((1 + h * (Number(v && v.potencia) || 0)) * (1 + f * (Number(v && v.fuerza) || 0)) - 1) * 100);
+  }
+
+  _pintarAtaqueHUD(v) {
+    const n = this.el && this.el.ataque;
+    if (!n || !v) return;
+    const t = '+' + this._bonoAtaque(v) + '%';
+    if (n.textContent !== t) n.textContent = t;
   }
 
   destruirVista(v) {
@@ -975,7 +1041,7 @@ class BattleScene extends Phaser.Scene {
     this.el = {
       yo: $('bzYo'), retrato: $('bzRetrato'), nombre: $('bzYoNombre'), nivel: $('bzYoNivel'),
       vidaBarra: $('bzYoVidaBarra'), vida: $('bzYoVida'), vidaTxt: $('bzYoVidaTxt'),
-      huesos: $('bzYoHuesos'), bajas: $('bzYoBajas'), escudo: $('bzYoEscudo'), rapidez: $('bzYoRapidez'),
+      huesos: $('bzYoHuesos'), ataque: $('bzYoAtaque'), bajas: $('bzYoBajas'), escudo: $('bzYoEscudo'), rapidez: $('bzYoRapidez'),
       modo: $('bzModo'), relojTxt: $('bzReloj'), quedan: $('bzQuedan'), gas: $('bzGasEstado'), gasTxt: $('bzGasTxt'),
       salir: $('bzSalir'), feed: $('bzFeed'), aviso: $('bzAviso'), dolor: $('bzDolor'),
       busqueda: $('bzBusqueda'), busqTitulo: $('bzBusquedaTitulo'), busqTexto: $('bzBusquedaTexto'),
@@ -1003,6 +1069,7 @@ class BattleScene extends Phaser.Scene {
     if (e.nivel) e.nivel.textContent = '';
     if (e.retrato) e.retrato.style.backgroundImage = "url('" + BattleScene.RETRATO_MASCOTA + "')";
     if (e.huesos) e.huesos.textContent = '0';
+    if (e.ataque) e.ataque.textContent = '+0%';
     if (e.bajas) e.bajas.textContent = '0';
     this._pintarVidaHUD(1, 1);
     this._pintarSuperHUD(0);
@@ -1650,6 +1717,7 @@ class BattleScene extends Phaser.Scene {
     this.partida = d;
     this.yoId = d.yo;
     this.armas = d.armas || {};
+    this.reglasArena = d.reglas || {};
     this.R = M.crearRejilla(d.arena);
     // Las cajas, como las cuenta el servidor (por si alguna llega ya tocada).
     const vivas = new Set();
@@ -1755,10 +1823,12 @@ class BattleScene extends Phaser.Scene {
     this.gas = {
       d: Number(g.d) || 0, dObj: Number(g.d) || 0, estado: Number(g.estado) || 0, vel: Number(g.vel) || 3.6,
       max: Number(g.max) || 0, inicioMs: Number(g.inicioMs) || 30000, maxMs: Number(g.maxMs) || 210000,
+      cierreMs: Number(g.cierreMs) || 0,
       x0: Number.isFinite(g.x0) ? g.x0 : R.juego.x0, y0: Number.isFinite(g.y0) ? g.y0 : R.juego.y0,
       x1: Number.isFinite(g.x1) ? g.x1 : R.juego.x1, y1: Number.isFinite(g.y1) ? g.y1 : R.juego.y1
     };
     this._gasPintado = -1;
+    this._gasSobran = null;
     if (nuevo || !this.gasBandas) this._crearGas();
   }
 
@@ -1803,7 +1873,8 @@ class BattleScene extends Phaser.Scene {
     d.luchadores.forEach((l) => {
       const v = this.vistas.get(l.id);
       if (!v) return;
-      v.hp = l.hp; v.maxHp = l.maxHp; v.potencia = l.potencia || 0;
+      v.hp = l.hp; v.maxHp = l.maxHp; v.potencia = l.potencia || 0; v.fuerza = l.fuerza || 0;
+      if (v.yo) this._pintarAtaqueHUD(v);
       if (l.vivo === false) { v.hp = 0; if (v.vivo) { v.vivo = false; this._caer(v, false); } return; }
       v.buffer.length = 0;
       if (Number.isFinite(l.x) && Number.isFinite(l.y)) {
@@ -1858,7 +1929,7 @@ class BattleScene extends Phaser.Scene {
       const est = Number(d.z[1]);
       if (est !== this.gas.estado) {
         if (est === 1) this._alEntrarGas();
-        if (est === 2 && this.estado === 'combate') this.aviso('Final zone!', { peque: true, ms: 2000 });
+        if (est === 2 && this.estado === 'combate') this.aviso('No safe zone left!', { peque: true, ms: 2200 });
         this.gas.estado = est;
       }
     }
@@ -2280,6 +2351,23 @@ class BattleScene extends Phaser.Scene {
     v.potencia = d.potencia;
     if (Number.isFinite(d.maxHp)) v.maxHp = d.maxHp;
     if (Number.isFinite(d.hp)) v.hp = d.hp;
+    // (2026-11-29) La poción de fuerza: se ve en cualquiera que la coja (un
+    // destello rojo y "+ATK"), y en ti, también en el HUD.
+    if (d.tipo === 'fuerza') {
+      v.fuerza = Number(d.fz) || 0;
+      if (!document.hidden) {
+        this._numero(v.x, v.y - (v.altoSprite || 28) - 4, '+ATK', '#ff7a5c', true);
+        this._pieza('x_anillo', v.x, v.y - 6, { color: 0xff6a4a, escala: 0.3, alfa: 0.85, dura: 420, tween: { scale: 0.9, alpha: 0 } });
+      }
+      if (v.yo) {
+        this._pintarAtaqueHUD(v);
+        const r = this.reglasArena || {};
+        const cada = Math.round((Number.isFinite(r.fuerzaMult) ? r.fuerzaMult : 0.15) * 100);
+        this.aviso('ATTACK +' + cada + '% · x' + v.fuerza + ' (total +' + this._bonoAtaque(v) + '%)', { peque: true, ms: 1600 });
+        this._sonar('hueso');
+      }
+      return;
+    }
     if (['escudo', 'rapidez', 'municion', 'super'].includes(d.tipo)) {
       if (v.yo) {
         if (d.vel) v.datos.vel = d.vel;
@@ -2302,6 +2390,7 @@ class BattleScene extends Phaser.Scene {
     }
     if (v.yo) {
       if (this.el && this.el.huesos) this.el.huesos.textContent = String(d.potencia);
+      this._pintarAtaqueHUD(v);
       this.aviso('+1 POWER BONE', { peque: true, ms: 1200 });
       this._sonar('hueso');
     }
@@ -2668,8 +2757,9 @@ class BattleScene extends Phaser.Scene {
     const d = g.d;
     const animar = !this._reducedMotion && !document.hidden;
     this.gasBandas.forEach((b, i) => {
-      b.setVisible(alfa > 0.01);
-      if (alfa <= 0.01) return;
+      const sobra = !!(this._gasSobran && this._gasSobran[i]);
+      b.setVisible(alfa > 0.01 && !sobra);
+      if (alfa <= 0.01 || sobra) return;
       b.setAlpha(alfa);
       if (animar && b.tilePositionX !== undefined) {
         b.tilePositionX = time * (i % 2 ? 0.006 : -0.005);
@@ -2680,8 +2770,14 @@ class BattleScene extends Phaser.Scene {
     if (Math.abs(d - this._gasPintado) < 0.25 && !animar) return;
     if (Math.abs(d - this._gasPintado) >= 0.25) {
       this._gasPintado = d;
-      const x0 = g.x0 + d, y0 = g.y0 + d, x1 = g.x1 - d, y1 = g.y1 - d;
+      // (2026-11-29) El gas llega hasta el centro: pasada la mitad, los lados se
+      // quedan en el centro (si no, las bandas se montaban y las medidas salían negativas).
+      const cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2;
+      const x0 = Math.min(cx, g.x0 + d), y0 = Math.min(cy, g.y0 + d), x1 = Math.max(cx, g.x1 - d), y1 = Math.max(cy, g.y1 - d);
       const [b0, b1, b2, b3] = this.gasBandas;
+      // Cerrado de arriba abajo: las de arriba y abajo lo cubren todo y las de los lados sobran.
+      this._gasSobran = y1 - y0 < 1 ? [false, false, true, true] : null;
+      if (this._gasSobran) { b2.setVisible(false); b3.setVisible(false); }
       b0.setPosition(0, 0).setSize(W, Math.max(1, y0));
       b1.setPosition(0, y1).setSize(W, Math.max(1, H - y1));
       b2.setPosition(0, y0).setSize(Math.max(1, x0), Math.max(1, y1 - y0));
@@ -2691,6 +2787,7 @@ class BattleScene extends Phaser.Scene {
       // no se marca, se ve (capas translúcidas apiladas, de fina a ancha).
       const gg = this.gGas;
       gg.clear();
+      if (x1 - x0 < 1 || y1 - y0 < 1) return;          // ya no queda hueco: no hay frente que marcar
       [[3, 0.30], [7, 0.20], [12, 0.12], [18, 0.06]].forEach(([w, a]) => {
         gg.fillStyle(0x9ee07a, a * this._gasAlfa);
         gg.fillRect(x0 - w, y0 - w, x1 - x0 + 2 * w, w);
@@ -2714,8 +2811,14 @@ class BattleScene extends Phaser.Scene {
     const g = this.gas;
     if (yo && yo.vivo && this.estado === 'combate' && this.R) {
       const dentro = (d) => yo.x < g.x0 + d || yo.x > g.x1 - d || yo.y < g.y0 + d || yo.y > g.y1 - d;
-      const seguro = (d) => ({ x: Math.max(g.x0 + d + 24, Math.min(g.x1 - d - 24, yo.x)), y: Math.max(g.y0 + d + 24, Math.min(g.y1 - d - 24, yo.y)) });
-      if (g.d > 0.5 && dentro(g.d)) { modo = 'dentro'; destino = seguro(g.d); }
+      // (2026-11-29) Pasada la mitad, lo más seguro es el centro (antes salía un punto fuera del campo).
+      const cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2;
+      const seguro = (d) => ({
+        x: Math.max(Math.min(cx, g.x0 + d + 24), Math.min(Math.max(cx, g.x1 - d - 24), yo.x)),
+        y: Math.max(Math.min(cy, g.y0 + d + 24), Math.min(Math.max(cy, g.y1 - d - 24), yo.y))
+      });
+      const lleno = g.estado === 2 || g.d >= Math.min(g.x1 - g.x0, g.y1 - g.y0) / 2;
+      if (g.d > 0.5 && dentro(g.d)) { modo = lleno ? 'lleno' : 'dentro'; destino = seguro(g.d); }
       else {
         const pasado = (ahora - this.tCombateLocal);
         const dentroDe = (ms) => Math.min(g.max, Math.max(0, (pasado + ms - g.inicioMs) / 1000 * g.vel));
@@ -2727,8 +2830,11 @@ class BattleScene extends Phaser.Scene {
       this._hud.fuera = modo;
       e.fuera.classList.toggle('hidden', !modo);
       e.fuera.classList.toggle('pronto', modo === 'pronto');
-      if (this.ui) this.ui.classList.toggle('en-gas', modo === 'dentro');
-      if (e.fueraTxt) e.fueraTxt.textContent = modo === 'dentro' ? "You're in the gas! Get to the middle" : 'The gas is coming, move to the middle';
+      if (this.ui) this.ui.classList.toggle('en-gas', modo === 'dentro' || modo === 'lleno');
+      if (e.fueraTxt) {
+        e.fueraTxt.textContent = modo === 'lleno' ? 'No safe zone left! Last one standing wins'
+          : (modo === 'dentro' ? "You're in the gas! Get to the middle" : 'The gas is coming, move to the middle');
+      }
     }
     if (modo && destino && e.flecha && yo) {
       const ang = Math.atan2(destino.y - yo.y, destino.x - yo.x) * 180 / Math.PI;
@@ -3075,7 +3181,9 @@ class BattleScene extends Phaser.Scene {
     if (this.estado !== 'combate' && this.estado !== 'caido') return;
     const g = this.gas;
     const pasado = ahora - this.tCombateLocal;
-    const queda = Math.max(0, g.maxMs - pasado);
+    // (2026-11-29) El reloj cuenta hasta que el gas lo cubre todo (lo que de verdad acaba la partida).
+    const finMs = g.cierreMs > 0 ? Math.min(g.maxMs, g.cierreMs) : g.maxMs;
+    const queda = Math.max(0, finMs - pasado);
     const s = Math.ceil(queda / 1000);
     const txt = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
     if (this._hud.reloj !== txt && this.el.relojTxt) { this.el.relojTxt.textContent = txt; this._hud.reloj = txt; }
@@ -3083,7 +3191,7 @@ class BattleScene extends Phaser.Scene {
     // La pastilla del gas: cuánto falta / que ya entra / que ya no entra más.
     if (this.el.gas) {
       const hasta = Math.max(0, Math.ceil((g.inicioMs - pasado) / 1000));
-      const t = g.estado === 2 ? 'Final zone' : (g.estado === 1 || pasado >= g.inicioMs ? 'Gas closing' : 'Gas in ' + hasta + 's');
+      const t = g.estado === 2 ? 'No safe zone' : (g.estado === 1 || pasado >= g.inicioMs ? 'Gas closing' : 'Gas in ' + hasta + 's');
       if (this._hud.gas !== t) {
         this._hud.gas = t;
         if (this.el.gasTxt) this.el.gasTxt.textContent = t;

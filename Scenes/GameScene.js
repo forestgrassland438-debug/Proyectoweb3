@@ -2417,11 +2417,14 @@ showNotification(message, type = 'info') {
 
     // arbol
 
-    this.load.image('arbol_png', './Game/Objetos/arbol seco terminado.png');
+    // (2026-11-28) Árboles, arbolitos y sus tocones dibujados por el motor
+    // (tools/gf_arboles_antiguos.py, la textura de los siete mapas nuevos).
+    // Los PNG de Game/Objetos no se tocan: los usan Tiled y generar-arenas.
+    this.load.image('arbol_png', './Game/MAPAS/pueblo/arboles/arbol_seco.png?v=20261128a');
 
     // pinos
 
-    this.load.image('pinos_png', './Game/Objetos/pinos.png');
+    this.load.image('pinos_png', './Game/MAPAS/pueblo/arboles/pino.png?v=20261128a');
 
     // arbusto
     
@@ -2468,14 +2471,16 @@ showNotification(message, type = 'info') {
     this.load.image('piedras_4png', './Game/Objetos/piedra_4.png');
     this.load.image('piedras_5png', './Game/Objetos/piedra_5.png');
     this.load.image('piedras_6png', './Game/Objetos/piedra_6.png');
-    this.load.image('arbustos_png', './Game/Objetos/arbusto solo.png');
+    this.load.image('arbustos_png', './Game/MAPAS/pueblo/arboles/arbusto.png?v=20261128a');
     this.load.image('tronco_acostado_png', './Game/Objetos/tronco acostado.png');
     this.load.image('tronco_acostado_1png', './Game/Objetos/tronco_1.png');
     this.load.image('tronco_acostado_2png', './Game/Objetos/tronco_2.png');
     // troncos que aparecen mientras el árbol está en respawn
-    this.load.image('tronco_arbusto_png', './Game/Objetos/tronco arbusto solo.png');
-    this.load.image('tronco_pinos_png', './Game/Objetos/tronco pinos.png');
-    this.load.image('tronco_arbol_seco_png', './Game/Objetos/tronco arbol seco terminado.png');
+    // (2026-11-28) Del mismo motor y al mismo píxel que su árbol: showTreeStump
+    // les deja la escala del árbol.
+    this.load.image('tronco_arbusto_png', './Game/MAPAS/pueblo/arboles/tronco_arbusto.png?v=20261128a');
+    this.load.image('tronco_pinos_png', './Game/MAPAS/pueblo/arboles/tronco_pino.png?v=20261128a');
+    this.load.image('tronco_arbol_seco_png', './Game/MAPAS/pueblo/arboles/tronco_arbol_seco.png?v=20261128a');
     this.load.image('pozo_png', './Game/Objetos/pozo.png');
 
     this.load.image('carbon_png', './Game/Objetos/carbon.png');
@@ -24007,7 +24012,7 @@ startWorldTutorial() {
     this._startWorldDigbyPhase();
   } else if (step === 3) {
     // Volver a la tienda a comprar un hacha de madera.
-    this._showTutorialBanner('Now go and buy a wood axe.');
+    this._showTutorialBanner('Now go and buy a wood axe. 🎁 The tutorial gives you your first one for free.');
     const e = storeEntrance();
     this._setTutorialTarget(e.x, e.y);
     this._ensureTutorialPathTimer();
@@ -24621,8 +24626,10 @@ _showTutorialBanner(text) {
     'background:rgba(11,61,46,0.94)', 'border:3px solid #ffd23f', 'border-radius:14px',
     // (2026-11-25) A la altura del HUD (1000), no en 99999: tapaba la tienda (1001/1002), el
     // crafteo (9999) y los paneles de los NPC. Los paneles van delante; el cartel, sobre el juego.
+    // (2026-11-28) La letra por vmin: en el teléfono apaisado (360 de alto) iba a 18 px y el cartel
+    // ocupaba un tercio de la pantalla.
     'padding:14px 46px 14px 18px', 'z-index:1000', 'color:#fff',
-    'font-family:Arial,sans-serif', 'font-size:clamp(13px,3.6vw,18px)', 'line-height:1.35',
+    'font-family:Arial,sans-serif', 'font-size:clamp(13px,3.6vmin,18px)', 'line-height:1.35',
     'text-align:center', 'box-shadow:0 6px 24px rgba(0,0,0,0.45)',
     'max-height:40vh', 'overflow:auto', 'pointer-events:auto'
   ].join(';');
@@ -24661,6 +24668,8 @@ _positionTutorialBanner() {
     if (rect.height > 0) bottom = Math.max(12, window.innerHeight - rect.top + 12);
   }
   el.style.bottom = bottom + 'px';
+  // (2026-11-28) Sin tapar la columna de botones redondos ni el chat (gf-hud-ajuste.js).
+  try { if (window.GFHudAjuste && window.GFHudAjuste.encajarCartel) window.GFHudAjuste.encajarCartel(el); } catch (e) {}
 }
 
 _hideTutorialBanner() {
@@ -26662,6 +26671,8 @@ async _doConsume(itemId, qty, info) {
     if(data.stats){this._adoptarVitalesDelServidor(data.stats);Object.assign(window.playerStats||{},data.stats);}
     this.rebuildPlayerInventoryFromState?.();this.renderInventory?.();this.renderQuickSlots?.();
     this.notifications?.show('Item consumption confirmed.','success');this._onTutorialConsumed?.();
+    // (2026-11-29) Que se vea en la boca del personaje, aquí y a los demás de la sala (gf-comer.js).
+    try{window.GFComer?.comi(this,itemId,qty);}catch(_){}
   }catch(e){if(run===this._sceneRunId)this.notifications?.show(e.message||'Check pending consumption before retrying.','warning');}
   finally{this._consumingItem=false;}
 }
@@ -29169,6 +29180,13 @@ getPlayerIntentDirection() {
          pasan por aqui. */
       if (window.GFCasas && window.GFCasas.montar && this.sys.settings.key === 'GameScene') {
         window.GFCasas.montar(this);
+      }
+      /* SOLTAR EN EL PUEBLO (2026-11-28): "deseo poder dropear en el gamescene
+         con sus reglas de dropeo". Solo el suelo de gf-salvaje (VIP para soltar,
+         nivel del objeto para recoger, 5 minutos), sin monstruos ni PvP. Solo el
+         pueblo: las escenas hijas montan lo suyo (o nada). */
+      if (window.GFSalvaje && window.GFSalvaje.montarSuelo && this.sys.settings.key === 'GameScene') {
+        try { window.GFSalvaje.montarSuelo(this); } catch (e) { console.warn('suelo del pueblo:', e); }
       }
     }
 

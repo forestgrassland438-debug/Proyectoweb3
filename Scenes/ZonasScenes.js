@@ -38,7 +38,7 @@
 
 /* global GameScene, Phaser */
 
-const ZONAS_V = '20261125a';   // (2026-11-25) los faroles 2D del cementerio y la pradera, y la caverna con las paredes de la mina (11-24), que seguía en caché con la de antes (antes 20261025a)
+const ZONAS_V = '20261128a';   // (2026-11-28) los árboles del motor (tools/gf_arboles_antiguos.py). (2026-11-25) los faroles 2D del cementerio y la pradera, y la caverna con las paredes de la mina (11-24), que seguía en caché con la de antes (antes 20261025a)
 
 // eslint-disable-next-line no-unused-vars
 class ZonaScene extends GameScene {
@@ -209,6 +209,7 @@ class ZonaScene extends GameScene {
     if (window.GFTroncos) window.GFTroncos.ajustar(this, this._arboles);
     this._montarObjetos();
     this._montarExtras();
+    this._montarSombras();
 
     // ── El jugador ─────────────────────────────────────────────────────────
     let inicio = this._puntoDeAparicion();
@@ -310,6 +311,9 @@ class ZonaScene extends GameScene {
     try { if (c.reino && window.GFReinos) window.GFReinos.montar(this, c.zona); } catch (e) { console.warn('🧭 reino:', e); }
     try { if (c.zona === 'desierto' && window.GFCamellos) window.GFCamellos.montar(this); } catch (e) { console.warn('🧭 camellos:', e); }
     try { if (window.GFFaunaZonas) window.GFFaunaZonas.montar(this); } catch (e) { console.warn('🧭 fauna:', e); }
+    // (2026-11-28) El monte que se abre al pasar, como en el pueblo (gf-monte.js,
+    // Maps/monte_<zona>.json de tools/generar-monte-zonas.py, la paleta del mapa).
+    try { if (window.GFMonte) window.GFMonte.montar(this); } catch (e) { console.warn('🧭 monte:', e); }
 
     if (window.tiendaSistema) window.tiendaSistema.scene = this;
     try { this.notifications && this.notifications.show('🧭 ' + c.titulo, 'info'); } catch (e) {}
@@ -367,7 +371,8 @@ class ZonaScene extends GameScene {
       if (!this.textures.exists(clave) || this._despejado(o.x, o.y)) return;
       const spr = this.add.image(o.x, o.y, clave).setOrigin(0.5, 1).setScale(1.3).setDepth(o.y);
       spr.setData('optimized', true); window.GFGraphics?.registrar?.(spr.scene,spr);
-      const sombra = this.add.image(o.x + 6, o.y - 4, 'zn_sombra_pie').setScale(1.25).setDepth(2).setAlpha(0.9);
+      // (2026-11-28) Con gf-sombras, la sombra PROYECTADA del pueblo (_montarSombras); la elipse, de respaldo.
+      const sombra = window.GFSombras ? null : this.add.image(o.x + 6, o.y - 4, 'zn_sombra_pie').setScale(1.25).setDepth(2).setAlpha(0.9);
       this._arboles.push({ spr, sombra, x: o.x, y: o.y, visible: true });
       window.GFRecorte?.anadir?.(this, spr, [sombra]);   // (2026-11-24) con su sombra: ver _recortarVisibles
     });
@@ -389,11 +394,43 @@ class ZonaScene extends GameScene {
       spr.setData('optimized', true); window.GFGraphics?.registrar?.(spr.scene,spr);
       const prop = (o.properties || []).find((p) => p.name === 'sombra');
       const ancho = prop ? Number(prop.value) : 0;
-      const sombra = ancho > 0 ? this.add.image(o.x + 4, o.y - 3, 'zn_sombra_pie').setScale(ancho / 96 * 1.15, ancho / 96).setDepth(2).setAlpha(0.85) : null;
-      this._objetosZona.push({ spr, sombra, x: o.x, y: o.y, visible: true });
+      // `ancho` > 0: está de pie (lo plano —flores, vallas— no lleva). Su sombra, la proyectada si hay gf-sombras.
+      const sombra = ancho > 0 && !window.GFSombras ? this.add.image(o.x + 4, o.y - 3, 'zn_sombra_pie').setScale(ancho / 96 * 1.15, ancho / 96).setDepth(2).setAlpha(0.85) : null;
+      this._objetosZona.push({ spr, sombra, x: o.x, y: o.y, visible: true, dePie: ancho > 0, nombre: o.name });
       window.GFRecorte?.anadir?.(this, spr, [sombra]);
     });
     console.log('🧭 ' + c.zona + ': ' + this._arboles.length + ' árboles, ' + this._objetosZona.length + ' objetos');
+  }
+
+  /**
+   * (2026-11-28) LAS SOMBRAS DEL PUEBLO. "Las sombras que tiene el mapa no las
+   * tienen los 7 mapas ni los antiguos." Las de GameScene (gf-sombras.js): la
+   * silueta de cada cosa tumbada por el suelo hacia abajo a la derecha (una
+   * CIZALLA horneada por textura, con la base pegada), que se apaga de noche y
+   * se mece con el viento. gf-sombras busca las del pueblo por NOMBRE; aquí
+   * salen de un bucle, así que se le pasan (`extra`, como la mina): todos los
+   * árboles y lo que está de pie (lo que en el mapa lleva `sombra`). Cada
+   * familia, larga y oscura como sus parientes del pueblo (FAMILIAS de allí).
+   */
+  static familiaSombra(nombre) {
+    const n = String(nombre || '');
+    if (/saguaro|palmera/.test(n)) return { largo: 0.6, alfa: 1, mece: true };
+    if (/farol|farola|poste|brasero|antorcha|obelisco|columna|estatua|noray|menhir(?!_bajo)|totem/.test(n)) return { largo: 0.8, alfa: 0.85, mece: false };
+    if (/roca|piedra|lapida|craneo|vasija|tumba|ataud|runa|cristal|menhir_bajo|boya|barril|cajas|rollo/.test(n)) return { largo: 0.4, alfa: 0.7, mece: false };
+    if (/hortensia|macetero|seta_pequena|cactus|nopal|mata|arbusto|flor|helecho/.test(n)) return { largo: 0.48, alfa: 0.75, mece: true };
+    return { largo: 0.5, alfa: 0.9, mece: false };      // casas, puestos, carros, fuentes: como un edificio
+  }
+
+  _montarSombras() {
+    if (!window.GFSombras || !window.GFSombras.montar) return;
+    const extra = [];
+    (this._arboles || []).forEach((a) => extra.push({ spr: a.spr, largo: 0.6, alfa: 1, mece: true }));
+    (this._objetosZona || []).forEach((o) => {
+      if (!o.dePie) return;
+      const f = ZonaScene.familiaSombra(o.nombre);
+      extra.push({ spr: o.spr, largo: f.largo, alfa: f.alfa, mece: f.mece });
+    });
+    try { window.GFSombras.montar(this, { extra, porFrame: 24, cercaPrimero: true }); } catch (e) { console.warn('🧭 sombras:', e); }
   }
 
   /** (2026-10-25) ¿Cae en un sitio que la escena despeja para lo suyo? Un
@@ -430,8 +467,8 @@ class ZonaScene extends GameScene {
       if (!tex.has(e.fotograma)) return;
       const spr = this.add.image(e.x, e.y, e.atlas, e.fotograma).setOriginFromFrame().setScale(2).setDepth(e.y);
       spr.setData('optimized', true); window.GFGraphics?.registrar?.(spr.scene,spr);
-      const sombra = e.sombra ? this.add.image(e.x + 4, e.y - 3, 'zn_sombra_pie').setScale(e.sombra / 96 * 1.15, e.sombra / 96).setDepth(2).setAlpha(0.85) : null;
-      this._objetosZona.push({ spr, sombra, x: e.x, y: e.y, visible: true });
+      const sombra = e.sombra && !window.GFSombras ? this.add.image(e.x + 4, e.y - 3, 'zn_sombra_pie').setScale(e.sombra / 96 * 1.15, e.sombra / 96).setDepth(2).setAlpha(0.85) : null;
+      this._objetosZona.push({ spr, sombra, x: e.x, y: e.y, visible: true, dePie: !!e.sombra, nombre: e.fotograma });
       window.GFRecorte?.anadir?.(this, spr, [sombra]);
       (e.choques || []).forEach((r) => this.collisionRectangles.push(new Phaser.Geom.Rectangle(e.x + r[0], e.y + r[1], r[2], r[3])));
       if (e.salida) {
