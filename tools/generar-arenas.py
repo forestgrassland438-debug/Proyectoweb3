@@ -38,7 +38,9 @@ como el resto de mapas (el salvaje, el cementerio, el desierto…):
       roca_*           las piedras del pueblo (y en nieve y arenisca)
       hierba_*         la mata de trigo verde (y seca, y nevada) sin su tierra
       caja, cofre, barril, barril_explosivo y sus trozos al romperse
-      hueso, carne, escudo, rapidez, municion, super, cuenco
+      hueso, carne, escudo, rapidez, municion, super, cuenco, fuerza
+      (fuerza, 2026-11-29: se añadió con tools/atlas-arena-anadir.py, sin
+      rehacer el atlas: la hierba sale del trigo, que se redibujó después)
       pluma, bola_fuego, espina, orbe (proyectiles)
     Nada se redibuja: se recorta, se recolorea por bioma o se compone.
 
@@ -744,6 +746,7 @@ def atlas():
             ('rapidez', os.path.join(BIN, 'Game', 'Source', 'bota.png')),
             ('municion', os.path.join(NEWPRO, 'pociones', 'pocion_energia.png')),
             ('super', os.path.join(NEWPRO, 'pociones', 'rayo_embotellado.png')),
+            ('fuerza', os.path.join(NEWPRO, 'pociones', 'pocion_fuerza.png')),
             ('cuenco', os.path.join(NEWPRO, 'comidas', 'estofado.png')),
             ('pluma', os.path.join(NEWPRO, 'naturaleza', 'pluma.png')),
             ('bola_fuego', os.path.join(BIN, 'Game', 'Sprites', 'monstruos', 'efectos', 'bola_fuego.png')),

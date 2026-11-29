@@ -260,7 +260,7 @@ console.log('\n=== 5. EL COMBATE ===');
   J.avanzar(800);
   const golpes = J.de(2, 'brawl:golpe');
   ok(b.hp < hp0 && golpes.length === 1, 'un ladrido a tiro quita vida y se avisa a todos', [hp0, b.hp]);
-  ok(Math.abs((hp0 - b.hp) - Math.round(20 * R.ESCALA_DANO * M.ARMAS.ladrido.dano)) <= 1, 'el daño es ataque × 12 × el del arma', hp0 - b.hp);
+  ok(Math.abs((hp0 - b.hp) - Math.round(20 * R.ESCALA_DANO * M.ARMAS.ladrido.dano)) <= 1, 'el daño es ataque × ' + R.ESCALA_DANO + ' × el del arma', hp0 - b.hp);
   ok(a.superCarga > 0.3, 'acertar carga la súper', a.superCarga);
   ok(b.recibido === hp0 - b.hp, 'y lo recibido se apunta (para el resumen)', b.recibido);
   // Súper: cargarla y lanzarla.
@@ -397,23 +397,26 @@ console.log('\n=== 5. EL COMBATE ===');
      'entra por los cuatro lados a la vez');
   const z1 = J.de(1, 'brawl:snap').pop()[2].z;
   ok(Math.abs(z1[0] - J.P.gas.d) <= 0.11 && z1[1] === 1, 'y la instantánea lo cuenta', z1);
-  // Hasta el final: se para dejando una franja libre, y cada vez quema más.
+  // Hasta el final: (2026-11-29) "la zona no se cierra por completo": ahora
+  // llega al centro y no deja sitio libre. Y cada vez quema más.
   const danos = [];
-  let dAntes = 0, retrocede = 0;
-  for (let t = 0; t < 110000; t += 1000) {
-    a.x = (jg.x0 + jg.x1) / 2 + 20; a.y = (jg.y0 + jg.y1) / 2;      // los dos a salvo, para que la partida siga
+  let dAntes = 0, retrocede = 0, sanoEnMedio = true;
+  const mitadCorto = Math.min(jg.x1 - jg.x0, jg.y1 - jg.y0) / 2;
+  while (J.P.gas.estado !== 2 && J.P.fase !== 'fin') {
+    a.x = (jg.x0 + jg.x1) / 2 + 20; a.y = (jg.y0 + jg.y1) / 2;      // los dos en el centro, para que la partida siga
     J.avanzar(1000);
     quietos();
     if (J.P.gas.d < dAntes) retrocede++;
     dAntes = J.P.gas.d;
     danos.push(J.P.gas.dano);
+    if (b.hp < b.maxHp && J.P.gas.d < mitadCorto - 4) sanoEnMedio = false;   // (el centro justo, hasta el último momento)
   }
   const g = J.P.gas;
   const libreX = (jg.x1 - jg.x0) - 2 * g.d, libreY = (jg.y1 - jg.y0) - 2 * g.d;
   ok(g.estado === 2 && g.d === g.max && retrocede === 0, 'el gas llega a su tope y no retrocede nunca', g);
-  ok(Math.min(libreX, libreY) >= R.GAS_HUECO_MIN - 1 && Math.min(libreX, libreY) <= R.GAS_HUECO_MIN + 2, 'y deja libre una franja de ' + Math.round(libreX) + '×' + Math.round(libreY) + ' px en el centro', [libreX, libreY]);
+  ok(Math.min(libreX, libreY) <= 0 && M.enGas(J.P, (jg.x0 + jg.x1) / 2, (jg.y0 + jg.y1) / 2), 'y no deja sitio libre: al final, el centro también es gas (' + Math.round(libreX) + '×' + Math.round(libreY) + ' px)', [libreX, libreY]);
   ok(danos.every((d, i) => i === 0 || d >= danos[i - 1]) && danos[danos.length - 1] > danos[0] * 2, 'cada vez quema más (de ' + Math.round(danos[0] * 100) + ' % a ' + Math.round(danos[danos.length - 1] * 100) + ' % por segundo)');
-  ok(a.hp === a.maxHp || a.hp > 0, 'en la franja del centro no quema');
+  ok(sanoEnMedio, 'mientras no cierra del todo, en el centro no quema');
   J.avanzar(R.DURACION_MAX_MS);
   ok(J.P.fase === 'fin', 'la partida acaba siempre', J.P.fase);
   // En un campo diminuto no hay gas (no queda sitio que cerrar).
@@ -564,13 +567,17 @@ const especies = Object.keys(M.ESPECIES);
 
   // EL GAS NO LES PILLA: en partidas largas de bots que no se pegan (ataque
   // ridículo), casi nadie muere por el gas antes de que cierre del todo.
+  // (2026-11-29) Ahora sigue hasta el centro: se mira en el mismo momento
+  // que antes (cuando quedan GAS_CAMPO_MIN px libres en el lado corto, donde
+  // antes se paraba); lo que viene después ya no tiene adónde ir.
   let porGas = 0, vivosAlCerrar = 0, totalBots = 0;
   for (const id of Object.keys(M.ARENAS)) {
     for (let s = 1; s <= 3; s++) {
       const luch = [];
       for (let i = 0; i < 4; i++) luch.push(bot(i, especies[(s + i) % especies.length], 0.25 + i * 0.2, { maxHp: 100000, ataque: 1 }));
       const J = partida({ arena: id, semilla: s * 41 + 9, luchadores: luch });
-      J.avanzar(R.CUENTA_MS + R.GAS_INICIO_MS + (J.P.gas.max / R.GAS_VEL) * 1000 + 3000);
+      const jgB = J.P.R.juego, cortoB = Math.min(jgB.x1 - jgB.x0, jgB.y1 - jgB.y0);
+      J.avanzar(R.CUENTA_MS + R.GAS_INICIO_MS + ((cortoB - R.GAS_CAMPO_MIN) / 2 / R.GAS_VEL) * 1000 + 3000);
       // Dentro "de verdad": que sigan dentro dos segundos después (un empujón
       // de una súper puede meter a alguien un instante; sale solo).
       const dentro = J.P.luchadores.filter((l) => l.vivo && M.enGas(J.P, l.x, l.y));
@@ -578,7 +585,7 @@ const especies = Object.keys(M.ESPECIES);
       J.P.luchadores.forEach((l) => { totalBots++; if (l.vivo) { vivosAlCerrar++; if (dentro.includes(l) && M.enGas(J.P, l.x, l.y)) porGas++; } });
     }
   }
-  ok(vivosAlCerrar === totalBots && porGas === 0, 'con el gas cerrado del todo, los ' + totalBots + ' bots siguen vivos y ninguno se queda dentro', [vivosAlCerrar, porGas]);
+  ok(vivosAlCerrar === totalBots && porGas === 0, 'con el gas donde antes se paraba (' + R.GAS_CAMPO_MIN + ' px libres), los ' + totalBots + ' bots siguen vivos y ninguno se queda dentro', [vivosAlCerrar, porGas]);
 
   // ESQUIVAN, pero no todo: un bot listo contra un tirador que le apunta bien.
   const tiro = (astucia) => {

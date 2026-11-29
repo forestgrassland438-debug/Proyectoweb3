@@ -34,10 +34,17 @@ test('a qué texturas: personajes, mascota, NPC, árboles y casas; rocas, pozo y
   const R = cargar();
   for (const k of ['player', 'player_down_1', 'player_left_7', 'sb_personaje3_player_right_2',
                    'gfp_personaje1_down_3', 'perro_derecha_1', 'NPCmago', 'bz_esp_perro_d_1',
-                   'pinos_png', 'arbol_png', 'arbustos_png', 'arbusto_formado3_png', 'tronco_pinos_png',
-                   'tronco_acostado_1png', 'sv_arbol_abedul', 'casa_tienda_png', 'molino_png',
+                   'arbusto_png', 'arbusto_formado3_png',
+                   'tronco_acostado_1png', 'casa_tienda_png', 'molino_png',
                    'arbolxd', 'estatua_gato_png', 'postas_encendido_png', 'pilar_portal2_png']) {
     assert.equal(R.claveValida(k), true, k);
+  }
+  // (2026-11-28) Los árboles del pueblo, sus tocones y los del mapa salvaje los
+  // dibuja el motor (tools/gf_arboles_antiguos.py) con su relieve hecho: este
+  // encima los dejaba en tres bandas.
+  for (const k of ['pinos_png', 'arbol_png', 'arbustos_png', 'tronco_pinos_png', 'tronco_arbusto_png',
+                   'tronco_arbol_seco_png', 'sv_arbol_abedul']) {
+    assert.equal(R.claveValida(k), false, k);
   }
   // Las rocas no se tocan (lo pidió el usuario), el pozo tampoco (gf-animales
   // mide el azul de su agua) y los monstruos y animales ya van en 3D.

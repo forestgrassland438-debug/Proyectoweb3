@@ -239,7 +239,19 @@ def recolor_hongo(im, tono):
 
 
 def arboles(zona, paquete, destino):
-    """Escribe los árboles de `zona` en `destino` y devuelve sus nombres."""
+    """Escribe los árboles de `zona` en `destino` y devuelve sus nombres.
+
+    (2026-11-28) "Los árboles de los mapas que no son los 7 nuevos no tienen
+    las mismas texturas que me gustan": ahora los dibuja el motor
+    (tools/gf_arboles_antiguos.py), con los mismos nombres. Lo de abajo
+    (copias recoloreadas del paquete) queda para comparar:
+    arboles_del_paquete()."""
+    import gf_arboles_antiguos
+    return gf_arboles_antiguos.zona(zona, destino)
+
+
+def arboles_del_paquete(zona, paquete, destino):
+    """Los de antes (hasta 2026-11-28): copias recoloreadas del paquete."""
     os.makedirs(destino, exist_ok=True)
     def abre(n):
         return Image.open(os.path.join(paquete, 'arboles', n + '.png')).convert('RGBA')

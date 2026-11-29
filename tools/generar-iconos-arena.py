@@ -17,7 +17,8 @@ se reducen a 128.
 
   Panel:  arena · diarias · pvp · practica · ranking
   HUD:    hueso · ko · vivos · gas · reloj · super · ladrido · escudo ·
-          rapidez · corazon · rendirse · listo · bot · buscar · exp · puntos
+          rapidez · corazon · rendirse · listo · bot · buscar · exp · puntos ·
+          fuerza (2026-11-29: el ataque de más, huesos y pociones de fuerza)
 """
 import importlib.util
 import math
@@ -235,6 +236,19 @@ def rapidez():
     return ic
 
 
+def fuerza():
+    """Más ataque (2026-11-29): una espada y una flecha roja hacia arriba."""
+    ic = Icono()
+    ic.pieza(lambda d: d.polygon([(56, 70), (130, 80), (330, 296), (276, 350)], fill=255), PLATA, PLATA_O)
+    ic.pieza(lambda d: d.polygon([(72, 84), (112, 90), (300, 296)], fill=255), (236, 240, 248), None, False)
+    ic.pieza(lambda d: d.polygon([(232, 372), (330, 274), (362, 306), (264, 404)], fill=255), ORO, ORO_O)
+    ic.pieza(lambda d: d.polygon([(304, 358), (328, 336), (388, 398), (366, 420)], fill=255), CUERO, CUERO_O)
+    ic.pieza(lambda d: d.ellipse((366, 398, 412, 444), fill=255), ORO, ORO_O)
+    ic.pieza(lambda d: d.polygon([(372, 40), (476, 156), (414, 156), (414, 276), (330, 276), (330, 156), (268, 156)], fill=255),
+             ROJO, ROJO_O)
+    return ic
+
+
 def corazon():
     ic = Icono()
 
@@ -328,7 +342,7 @@ ICONOS = {
     'arena': arena, 'diarias': diarias, 'pvp': pvp, 'practica': practica, 'ranking': ranking,
     'hueso': hueso, 'ko': ko, 'vivos': vivos, 'gas': gas, 'reloj': reloj, 'super': super_, 'ladrido': ladrido,
     'escudo': escudo, 'rapidez': rapidez, 'corazon': corazon, 'rendirse': rendirse, 'listo': listo, 'bot': bot,
-    'buscar': buscar, 'exp': exp, 'puntos': puntos, 'girar': girar,
+    'buscar': buscar, 'exp': exp, 'puntos': puntos, 'girar': girar, 'fuerza': fuerza,
 }
 
 

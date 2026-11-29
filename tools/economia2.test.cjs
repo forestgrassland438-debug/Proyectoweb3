@@ -646,16 +646,41 @@ test('(2026-11-25) tutorial: pidiendo 6 bolsas se regalan 4 y se cobran 2', asyn
   assert.equal(valorDe(b), total);
 });
 
-test('(2026-11-25) tutorial: solo las semillas que pide; la regadera se cobra entera', async () => {
+/* (2026-11-28) "Ya que pusiste las 4 semillas gratis mientras se hacía el tutorial, pon
+   igual 1 hacha de madera, 1 regadera y una tijera." Una de cada, una vez por cuenta. */
+test('(2026-11-28) tutorial: una regadera, unas tijeras y un hacha de madera salen gratis; la segunda regadera se cobra', async () => {
+  const b = bloque({ tutorial: 0 });
+  b.TesoroJuego._t[0].saldo = 10000000;
+  const antes = saldoDe(b), total = valorDe(b);
+  for (const [itemId, precioBronce, ref] of [['Regaderax', 120000, 'tutorial-regadera-1'], ['Tijerasx', 200000, 'tutorial-tijeras-1'],
+                                              ['hacha_de_madera', 300000, 'tutorial-hacha-001']]) {
+    const r = await b.llamar('POST /api/economia/tienda', { op: 'compra', itemId, cantidad: 1, precioBronce, ref });
+    assert.equal(r.st, 200, itemId + ' ' + JSON.stringify(r.out));
+    assert.equal(r.out.confirmadas, 1, itemId);
+    assert.equal(saldoDe(b), antes, itemId + ' es un regalo del tutorial');
+  }
+  const otra = await b.llamar('POST /api/economia/tienda', { op: 'compra', itemId: 'Regaderax', cantidad: 1, precioBronce: 120000, ref: 'tutorial-regadera-2' });
+  assert.equal(otra.st, 200, JSON.stringify(otra.out));
+  assert.equal(antes - saldoDe(b), 120000 + 6000, 'la segunda regadera paga su precio y el 5 %');
+  assert.equal(valorDe(b), total, 'ni el regalo ni la compra crean o pierden monedas');
+});
+
+test('(2026-11-25) tutorial: solo lo que regala; otras semillas se cobran enteras', async () => {
   const b = bloque({ tutorial: 0 });
   b.TesoroJuego._t[0].saldo = 10000000;
   const antes = saldoDe(b);
-  const r = await b.llamar('POST /api/economia/tienda', { op: 'compra', itemId: 'Regaderax', cantidad: 1, precioBronce: 120000, ref: 'tutorial-regadera-1' });
-  assert.equal(r.st, 200, JSON.stringify(r.out));
-  assert.equal(antes - saldoDe(b), 120000 + 6000);
   const tomate = await b.llamar('POST /api/economia/tienda', { op: 'compra', itemId: 'Semillax1', cantidad: 1, precioBronce: 15000, ref: 'tutorial-tomate-01' });
   assert.equal(tomate.st, 200, JSON.stringify(tomate.out));
-  assert.equal(antes - saldoDe(b), 120000 + 6000 + 15000 + 750, 'otras semillas tampoco se regalan');
+  assert.equal(antes - saldoDe(b), 15000 + 750, 'otras semillas no se regalan');
+});
+
+test('(2026-11-28) tutorial terminado: la regadera, las tijeras y el hacha se cobran', async () => {
+  const b = bloque({ tutorial: 8 });
+  b.TesoroJuego._t[0].saldo = 10000000;
+  const antes = saldoDe(b);
+  const r = await b.llamar('POST /api/economia/tienda', { op: 'compra', itemId: 'hacha_de_madera', cantidad: 1, precioBronce: 300000, ref: 'fuera-hacha-0001' });
+  assert.equal(r.st, 200, JSON.stringify(r.out));
+  assert.equal(antes - saldoDe(b), 300000 + 15000);
 });
 
 test('(2026-11-25) tutorial terminado o cuenta de antes del tutorial: las bolsas se cobran', async () => {
@@ -700,7 +725,7 @@ test('(2026-11-25) GET /api/tutorial/gratis dice lo que queda del regalo', async
   b.TesoroJuego._t[0].saldo = 10000000;
   let r = await b.llamar('GET /api/tutorial/gratis');
   assert.equal(r.st, 200, JSON.stringify(r.out));
-  assert.deepEqual(r.out, { ok: true, activo: true, semillas: { Semillax: 4 }, crafteos: 10 });
+  assert.deepEqual(r.out, { ok: true, activo: true, semillas: { Semillax: 4, Regaderax: 1, Tijerasx: 1, hacha_de_madera: 1 }, crafteos: 10 });
   const antes = saldoDe(b);
   assert.equal((await b.llamar('POST /api/economia/tienda', zanahorias(3, 'tutorial-gratis-01'))).st, 200);
   assert.equal(saldoDe(b), antes, '3 bolsas con 4 de regalo: no se cobra nada (ni de menos)');
@@ -708,7 +733,7 @@ test('(2026-11-25) GET /api/tutorial/gratis dice lo que queda del regalo', async
   assert.equal(r.out.semillas.Semillax, 1);
   const fuera = bloque({ tutorial: 8, crafteosGratis: 10 });
   r = await fuera.llamar('GET /api/tutorial/gratis');
-  assert.deepEqual(r.out, { ok: true, activo: false, semillas: { Semillax: 0 }, crafteos: 0 });
+  assert.deepEqual(r.out, { ok: true, activo: false, semillas: { Semillax: 0, Regaderax: 0, Tijerasx: 0, hacha_de_madera: 0 }, crafteos: 0 });
 });
 
 test('(2026-11-25) el esquema guarda las unidades regaladas (Mongoose tira los campos que no conoce)', () => {

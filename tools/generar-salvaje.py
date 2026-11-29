@@ -492,8 +492,13 @@ def main():
     indice = json.load(open(os.path.join(PAQUETE, 'arboles', 'indice.json'), encoding='utf-8'))
     por_nombre = {s['name']: s for s in indice['sprites']}
     usados = sorted(set(ARBOLES_ESTE + ARBOLES_OESTE + [ARBOL_RARO]))
+    # (2026-11-28) Los dibuja el motor (la textura de los siete mapas nuevos)
+    # con los nombres de siempre; antes eran copias del paquete. Lienzo 160x200
+    # (el pie abajo en el centro): la escena los pone a o.width / 128 = 1.3.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gf_arboles_antiguos  # noqa: E402
     for n in usados:
-        shutil.copyfile(os.path.join(PAQUETE, 'arboles', n + '.png'), os.path.join(DESTINO, 'arboles', n + '.png'))
+        gf_arboles_antiguos.dibujar(n).save(os.path.join(DESTINO, 'arboles', n + '.png'), optimize=True)
     # El atlas de la primera versión ya no se usa.
     viejo = os.path.join(DESTINO, 'terreno_32.png')
     if os.path.isfile(viejo):
