@@ -276,16 +276,21 @@
     RADIO: 11,                   // el círculo con el que choca (anda) un luchador
     ALTO_CUERPO: 7,              // px por encima de los pies: de ahí salen y ahí dan las balas
     RADIO_GOLPE: 12,             // el círculo del cuerpo, para las balas
-    VEL: 100,                    // px/s del perro
+    /* (2026-11-29) "Los enemigos no deben moverse rápido ni yo tampoco: debe ser
+       cómodo" (era 100) y "los bots y yo debemos tener 50 % menos de ataque"
+       (ESCALA_DANO era 12: vale para todos, porque todo disparo sale de
+       dispararAngulo). La cura empieza a los 5 s sin pelear (era 4): pegar,
+       recibir, el gas y los barriles la retrasan; andar NO. */
+    VEL: 85,                     // px/s del perro (cada especie, en proporción)
     ESCALA_VIDA: 10,
-    ESCALA_DANO: 12,
+    ESCALA_DANO: 6,
     MUNICION: 3,
-    REGEN_ESPERA_MS: 4000,
+    REGEN_ESPERA_MS: 5000,
     REGEN_POR_S: 0.05,           // de la vida máxima
     CUENTA_MS: 3000,
     GAS_INICIO_MS: 30000,        // ms de combate hasta que empieza a entrar
     GAS_VEL: 3.6,                // px/s que avanza desde cada borde (1 casilla cada ~9 s)
-    GAS_HUECO_MIN: 288,          // px que quedan libres, como poco, en el lado corto
+    GAS_CAMPO_MIN: 288,          // un campo con el lado corto menor que esto no tiene gas (los de prueba)
     GAS_DANO_S: 0.05,            // vida máxima por segundo al empezar…
     GAS_DANO_MAX_S: 0.16,        // …y cuando lleva GAS_RAMPA_S segundos
     GAS_RAMPA_S: 110,
@@ -309,6 +314,15 @@
     HUESO_MULT: 0.10,            // +10 % de daño y de vida por hueso
     HUESO_MAX: 8,
     HUESO_RADIO: 22,
+    /* (2026-11-29) LA POCIÓN DE FUERZA: "un buffer de ataque de mascota: que si
+       recojo más de esos buffers me dé más fuerza de ataque". Sale sola por el
+       campo cada poco; cada una suma un 15 % de daño (se multiplica con los
+       huesos), se acumulan hasta 5 y duran toda la partida. */
+    FUERZA_MULT: 0.15,
+    FUERZA_MAX: 5,
+    FUERZA_PRIMERA_MS: 12000,    // la primera, a los 12 s de combate…
+    FUERZA_CADA_MS: 15000,       // …y luego una cada 15 s
+    FUERZA_EN_SUELO: 2,          // como mucho, tantas a la vez por el suelo
     /* EL MOVIMIENTO, MÁS CEÑIDO (anti-trampas). El cliente manda su posición
        y el servidor la recorta a lo que se puede andar. La tolerancia era de
        un 25 %: un cliente trucado corría un 25 % más y nadie lo notaba. Con
@@ -636,6 +650,7 @@
       alTerminar: op.alTerminar || function () {},
       gas: null,
       curas: [],
+      proximaFuerza: REGLAS.FUERZA_PRIMERA_MS,   // ms de combate (2026-11-29)
       pendientes: [],      // barriles que van a saltar en cadena { t, idx, duenio }
       resumen: null,
       extraInicio: op.extraInicio || null,
@@ -725,18 +740,27 @@
 
        estado 0  todavía no ha empezado
               1  avanzando
-              2  ha llegado al final (queda la franja del centro)
+              2  lo cubre TODO
 
-     `max` sale del lado CORTO del campo: se para cuando quedan GAS_HUECO_MIN
-     px libres en él (en una arena de 30×22 casillas, 13×5 en el centro). */
+     (2026-11-29) "La zona de batalla no se cierra correctamente por completo".
+     Se paraba dejando 288 px libres en el centro y la partida seguía allí
+     hasta el reloj. Ahora `max` es medio lado CORTO y un poco más: cuando
+     llega, no queda ningún sitio sin gas y gana quien más aguante (en las
+     arenas de 30×22 casillas, a los 128 s de combate; el reloj, 210 s, queda
+     de red). Un campo diminuto (los de prueba) sigue sin gas. */
   function crearGas(P) {
     var j = P.R.juego;
     var corto = Math.min(j.x1 - j.x0, j.y1 - j.y0);
     return {
       d: 0, estado: 0, dano: 0,
-      max: Math.max(0, Math.floor((corto - REGLAS.GAS_HUECO_MIN) / 2)),
+      max: corto < REGLAS.GAS_CAMPO_MIN ? 0 : Math.ceil(corto / 2) + 1,
       vel: REGLAS.GAS_VEL
     };
+  }
+
+  /** ¿Ya no queda sitio sin gas? */
+  function gasCompleto(P) {
+    return !!P.gas && P.gas.max > 0 && P.gas.d >= P.gas.max;
   }
 
   /** Cuánto ha entrado el gas a los `enCombate` ms (lo usa también la IA para adelantarse). */
@@ -808,6 +832,7 @@
       superCarga: 0,
       vivo: true,
       potencia: 0,
+      fuerza: 0,             // (2026-11-29) pociones de fuerza recogidas
       regenDesde: 0,
       reveladoHasta: 0,
       enArbusto: false,
@@ -861,7 +886,7 @@
       especie: l.especie, etiqueta: especie(l.especie).etiqueta,
       nivel: l.nivel, maxHp: l.maxHp, hp: l.hp, x: redondea(l.x, 2), y: redondea(l.y, 2),
       vel: l.vel, bot: l.bot, arma: l.armaId, super: l.superId, golpe: l.golpe,
-      vivo: l.vivo, potencia: l.potencia
+      vivo: l.vivo, potencia: l.potencia, fuerza: l.fuerza || 0
     };
   }
 
@@ -912,12 +937,15 @@
         tick: REGLAS.TICK_MS, municion: REGLAS.MUNICION, radio: REGLAS.RADIO,
         altoCuerpo: REGLAS.ALTO_CUERPO, radioGolpe: REGLAS.RADIO_GOLPE,
         visionArbusto: REGLAS.VISION_ARBUSTO, huesoMult: REGLAS.HUESO_MULT,
-        huesoMax: REGLAS.HUESO_MAX, regenEsperaMs: REGLAS.REGEN_ESPERA_MS
+        huesoMax: REGLAS.HUESO_MAX, regenEsperaMs: REGLAS.REGEN_ESPERA_MS,
+        fuerzaMult: REGLAS.FUERZA_MULT, fuerzaMax: REGLAS.FUERZA_MAX
       },
       // El gas: cuánto ha entrado ya, a qué paso, hasta dónde, y el campo.
       gas: {
         d: redondea(g.d, 10), estado: g.estado, vel: g.vel, max: g.max,
         inicioMs: REGLAS.GAS_INICIO_MS, maxMs: REGLAS.DURACION_MAX_MS,
+        // (2026-11-29) cuándo no queda sitio sin gas (el reloj cuenta hasta ahí)
+        cierreMs: g.max > 0 ? Math.round(REGLAS.GAS_INICIO_MS + g.max / g.vel * 1000) : 0,
         x0: jg.x0, y0: jg.y0, x1: jg.x1, y1: jg.y1
       },
       objetos: P.objetos.map(function (o) { return [o.id, redondea(o.x, 2), redondea(o.y, 2), o.tipo]; }),
@@ -1049,8 +1077,7 @@
     l.reveladoHasta = ahora + REGLAS.REVELA_MS;
     l.regenDesde = ahora + REGLAS.REGEN_ESPERA_MS;
 
-    var mult = 1 + REGLAS.HUESO_MULT * l.potencia;
-    var unidad = l.ataque * REGLAS.ESCALA_DANO * mult;
+    var unidad = l.ataque * REGLAS.ESCALA_DANO * multAtaque(l);
     var nuevas = [];
     for (var i = 0; i < arma.balas; i++) {
       var off = arma.balas > 1 ? (i / (arma.balas - 1) - 0.5) * arma.abanico * Math.PI / 180 : 0;
@@ -1258,6 +1285,12 @@
       difundir(P, 'brawl:objeto', { id: o.id, x: redondea(o.x, 2), y: redondea(o.y, 2), tipo: 'carne' });
     }
 
+    // (2026-11-29) Las pociones de fuerza: salen solas, cada poco.
+    if (enCombate >= P.proximaFuerza) {
+      P.proximaFuerza = enCombate + REGLAS.FUERZA_CADA_MS;
+      soltarFuerza(P);
+    }
+
     // ¿Se acabó?
     var quedan = vivos(P);
     if (quedan <= 1) { terminar(P, 'ko'); return; }
@@ -1436,6 +1469,7 @@
         if (o.tipo === 'municion' && l.municion >= REGLAS.MUNICION) continue;
         if (o.tipo === 'super' && l.superCarga >= 1) continue;
         if (o.tipo === 'hueso' && l.potencia >= REGLAS.HUESO_MAX) continue;
+        if (o.tipo === 'fuerza' && l.fuerza >= REGLAS.FUERZA_MAX) continue;
         var rr = l.r + REGLAS.HUESO_RADIO * 0.5;
         if (dist2(l, o) <= rr * rr) { quien = l; break; }
       }
@@ -1446,6 +1480,12 @@
         var cu = P.curas[o.cura];
         if (cu) { cu.objeto = 0; cu.proxima = (t - P.tCombate) + REGLAS.CURA_CADA_MS; }
         difundir(P, 'brawl:recoger', { id: o.id, por: quien.id, tipo: 'carne', cura: cura, potencia: quien.potencia, maxHp: quien.maxHp, hp: quien.hp });
+        continue;
+      }
+      if (o.tipo === 'fuerza') {
+        quien.fuerza = Math.min(REGLAS.FUERZA_MAX, (quien.fuerza || 0) + 1);
+        difundir(P, 'brawl:recoger', { id: o.id, por: quien.id, tipo: 'fuerza', fz: quien.fuerza,
+          potencia: quien.potencia, maxHp: quien.maxHp, hp: quien.hp });
         continue;
       }
       if (o.tipo !== 'hueso') {
@@ -1468,6 +1508,46 @@
       difundir(P, 'brawl:recoger', { id: o.id, por: quien.id, tipo: 'hueso', potencia: quien.potencia, maxHp: quien.maxHp, hp: quien.hp });
     }
     P.objetos = quedan;
+  }
+
+  /* LA POCIÓN DE FUERZA SALE SOLA (2026-11-29): en una casilla al azar que se
+     pise, que no sea gas ni lo vaya a ser en 10 s, lejos de todos (que haya
+     que ir a por ella) y de lo que ya hay en el suelo. Como mucho
+     FUERZA_EN_SUELO a la vez: si ya están, esta vez no sale. */
+  function soltarFuerza(P) {
+    var enSuelo = 0;
+    for (var i = 0; i < P.objetos.length; i++) if (P.objetos[i].tipo === 'fuerza') enSuelo++;
+    if (enSuelo >= REGLAS.FUERZA_EN_SUELO) return null;
+    var p = sitioParaFuerza(P);
+    if (!p) return null;
+    var o = { id: P.sigObjeto++, x: p.x, y: p.y, tipo: 'fuerza' };
+    P.objetos.push(o);
+    difundir(P, 'brawl:objeto', { id: o.id, x: redondea(o.x, 2), y: redondea(o.y, 2), tipo: 'fuerza' });
+    return o;
+  }
+
+  function sitioParaFuerza(P) {
+    var R = P.R, C = R.celda, j = R.juego;
+    var d = gasEn(P, (P.tUltimo - P.tCombate) + 10000) + C;
+    var x0 = j.x0 + d, x1 = j.x1 - d, y0 = j.y0 + d, y1 = j.y1 - d;
+    if (x1 - x0 < C || y1 - y0 < C) return null;
+    var curas = {};
+    (R.curas || []).forEach(function (idx) { curas[idx] = true; });
+    var lejos = C * 3, junto = C * 2;
+    for (var intento = 0; intento < 60; intento++) {
+      var cx = Math.floor((x0 + P.azar() * (x1 - x0)) / C), cy = Math.floor((y0 + P.azar() * (y1 - y0)) / C);
+      if (bloqueaPaso(celdaEn(R, cx, cy)) || curas[cy * R.ancho + cx]) continue;
+      var q = celdaCentro(R, cx, cy);
+      if (q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1) continue;
+      var cerca = false;
+      for (var a = 0; a < P.luchadores.length && !cerca; a++) {
+        var l = P.luchadores[a];
+        if (l.vivo && dist2(l, q) < lejos * lejos) cerca = true;
+      }
+      for (var b = 0; b < P.objetos.length && !cerca; b++) if (dist2(P.objetos[b], q) < junto * junto) cerca = true;
+      if (!cerca) return q;
+    }
+    return null;
   }
 
   function soltarSuministro(P, x, y, oro) {
@@ -2040,9 +2120,14 @@
     apuntarYDisparar(P, l, t, dt);
   }
 
+  /** Lo que multiplica el daño: cada hueso un 10 % y cada poción de fuerza un 15 % (se multiplican). */
+  function multAtaque(l) {
+    return (1 + REGLAS.HUESO_MULT * l.potencia) * (1 + REGLAS.FUERZA_MULT * (l.fuerza || 0));
+  }
+
   /** El daño de UNA descarga normal si entran todas las balas. */
   function danoDeDescarga(l) {
-    var unidad = l.ataque * REGLAS.ESCALA_DANO * (1 + REGLAS.HUESO_MULT * l.potencia);
+    var unidad = l.ataque * REGLAS.ESCALA_DANO * multAtaque(l);
     return Math.max(1, Math.round(unidad * l.arma.dano)) * l.arma.balas;
   }
 
@@ -2327,6 +2412,7 @@
       if (tipo && o.tipo !== tipo) continue;
       if (o.tipo === 'carne' && l.hp >= l.maxHp) continue;
       if (o.tipo === 'hueso' && l.potencia >= REGLAS.HUESO_MAX) continue;
+      if (o.tipo === 'fuerza' && l.fuerza >= REGLAS.FUERZA_MAX) continue;
       if (o.tipo === 'municion' && l.municion >= REGLAS.MUNICION) continue;
       if (o.tipo === 'super' && l.superCarga >= 1) continue;
       if (o.tipo === 'escudo' && l.escudo > 0) continue;
@@ -2428,8 +2514,9 @@
     var vida = l.hp / l.maxHp;
 
     // 2) EL GAS manda sobre todo lo demás. Los listos se van antes; en plena
-    //    pelea se aguanta hasta que lo tiene encima.
-    if (P.gas.max > 0) {
+    //    pelea se aguanta hasta que lo tiene encima. (2026-11-29) Cuando ya lo
+    //    cubre todo no hay adónde huir: se pelea (gana quien más aguante).
+    if (P.gas.max > 0 && !gasCompleto(P)) {
       var antes = 2200 + 5000 * a;
       var yaDentro = enGas(P, l.x, l.y, P.gas.d + 6);
       var loEstara = !libreDeGas(P, l, 14, antes);

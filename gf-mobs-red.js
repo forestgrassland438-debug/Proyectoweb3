@@ -318,7 +318,10 @@
     var desde = ang - arco, hasta = ang + arco;
     if (dir === 'left') { desde = ang + arco; hasta = ang - arco; }
     var BASE = -Math.PI / 4;
-    if (scene.textures.exists(k)) {
+    // (2026-11-29) La espada de OTRO puede no estar cargada aquí (las nuevas
+    // solo se traían si eran tuyas): se pide y se barre en cuanto llega.
+    var barrer = function () {
+      if (!c.vivo || !s.active || !scene.textures.exists(k)) return;
       var arma = efimero(c, scene.add.image(s.x + mano[0], s.y + mano[1], k).setOrigin(0.15, 0.85).setScale(2.2).setDepth(prof));
       arma.rotation = desde - BASE;
       scene.tweens.addCounter({ from: 0, to: 1, duration: 170, ease: 'Cubic.easeOut', onUpdate: function (tw) {
@@ -328,7 +331,9 @@
         arma.setPosition(s.x + mano[0] + Math.cos(ang) * estocada, s.y + mano[1] + Math.sin(ang) * estocada);
         arma.rotation = estocada ? ang - BASE : desde + (hasta - desde) * t - BASE;
       }, onComplete: function () { soltarEfimero(c, arma); } });
-    }
+    };
+    if (E && E.conArma) E.conArma(scene, d.arma, 160, barrer);
+    else barrer();
     if (scene.textures.exists('gfs_tajo')) {
       var tajo = efimero(c, scene.add.image(s.x + mano[0] + Math.cos(ang) * 18, s.y + mano[1] + Math.sin(ang) * 18, 'gfs_tajo')
         .setRotation(ang).setDepth(prof + 0.5).setAlpha(0.9));

@@ -2454,7 +2454,9 @@
     var desde = ang - 1.3, hasta = ang + 1.3;
     if (dir === 'left') { desde = ang + 1.3; hasta = ang - 1.3; }
     var BASE = -Math.PI / 4;
-    if (scene.textures.exists(k)) {
+    // (2026-11-29) Si la espada de OTRO no está cargada aquí, se pide y se barre al llegar.
+    var barrer = function () {
+      if (!st.vivo || !s.active || !scene.textures.exists(k)) return;
       var arma = efimero(st, scene.add.image(s.x + mano[0], s.y + mano[1], k).setOrigin(0.15, 0.85).setScale(2.2).setDepth(prof));
       arma.rotation = desde - BASE;
       scene.tweens.addCounter({ from: 0, to: 1, duration: 170, ease: 'Cubic.easeOut', onUpdate: function (tw) {
@@ -2462,7 +2464,9 @@
         arma.setPosition(s.x + mano[0], s.y + mano[1]);
         arma.rotation = desde + (hasta - desde) * tw.getValue() - BASE;
       }, onComplete: function () { soltarEfimero(st, arma); } });
-    }
+    };
+    if (E && E.conArma) E.conArma(scene, d.arma, 160, barrer);
+    else barrer();
     if (scene.textures.exists('gfs_tajo')) {
       var tajo = efimero(st, scene.add.image(s.x + mano[0] + Math.cos(ang) * 18, s.y + mano[1] + Math.sin(ang) * 18, 'gfs_tajo')
         .setRotation(ang).setDepth(prof + 0.5).setAlpha(0.9));
@@ -2520,6 +2524,17 @@
     soltarSocket(st);
     if (!sock || !sock.on) return;
     st.socket = sock;
+    // (2026-11-28) El suelo del pueblo (montarSuelo) solo escucha lo del suelo: allí no hay espadazos.
+    var delSuelo = {
+      'suelo:nuevo': function (d) { if (st.vivo) ponerMonton(st, d); },
+      'suelo:fuera': function (d) { if (st.vivo && d) quitarMonton(st, d.id, !!d.por); },
+      'connect': function () { setTimeout(function () { if (st.vivo) cargarSuelo(st); }, 1500); }
+    };
+    if (st.soloSuelo) {
+      st.oyentes = delSuelo;
+      Object.keys(st.oyentes).forEach(function (ev) { sock.on(ev, st.oyentes[ev]); });
+      return;
+    }
     st.oyentes = {
       'pvp:tajo': function (d) { if (st.vivo) verTajoRemoto(st, d); },
       'pvp:herido': function (d) { if (st.vivo) alHerido(st, d); },
@@ -2538,11 +2553,9 @@
           st.avisoZonaEn = ahora;
           aviso(scene, '🛡 Only inside the PvP zone (west of the river) can players hit each other.', 'info');
         }
-      },
-      'suelo:nuevo': function (d) { if (st.vivo) ponerMonton(st, d); },
-      'suelo:fuera': function (d) { if (st.vivo && d) quitarMonton(st, d.id, !!d.por); },
-      'connect': function () { setTimeout(function () { if (st.vivo) cargarSuelo(st); }, 1500); }
+      }
     };
+    Object.keys(delSuelo).forEach(function (ev) { st.oyentes[ev] = delSuelo[ev]; });
     Object.keys(st.oyentes).forEach(function (ev) { sock.on(ev, st.oyentes[ev]); });
   }
   function soltarSocket(st) {
@@ -2890,7 +2903,7 @@
           devolverABolsa(sc, copia);                 // se quemó otra factura del mismo objeto: la nuestra sigue
           if (g) sacarFactura(sc, g);
         }
-        var stv = sc.__gfSalvaje;
+        var stv = sc.__gfSalvaje || sc.__gfSoltar;
         if (stv && stv.vivo && d.monton) ponerMonton(stv, d.monton);
         aviso(sc, 'You dropped ' + (d.monton ? d.monton.cantidad : sel.count) + ' × ' + nombre + '.', 'success');
       }
@@ -2937,7 +2950,8 @@
     t.textContent = 'Drop ' + sel.count + ' × ' + nombre + ' here?';
     var sub = document.createElement('div');
     sub.style.cssText = 'margin:6px 0 14px;font-weight:400;font-size:12px;opacity:.85';
-    sub.textContent = 'Anyone can pick it up. Items left on the ground vanish after 10 minutes.';
+    // (2026-11-28) El servidor los borra a los 5 minutos (SUELO_CADUCA_MS, desde 2026-10-28).
+    sub.textContent = 'Anyone can pick it up. Items left on the ground vanish after 5 minutes.';
     var marca = document.createElement('label');
     marca.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;margin:0 0 12px;font-weight:400;font-size:12px;cursor:pointer';
     var caja2 = document.createElement('input');
@@ -3168,9 +3182,57 @@
     scene.__gfSalvaje = null;
   }
 
+  /* EL SUELO DEL PUEBLO (2026-11-28): "deseo poder dropear en el gamescene con
+     sus reglas de dropeo". Solo el suelo de los mapas salvajes, sin monstruos ni
+     espadazos, y con sus reglas: soltar pide VIP, solo lo de SOLTABLES, se quema
+     al soltar; se recoge al pisarlo con el nivel del objeto (lo tuyo, siempre) y
+     se acuña; lo que nadie coge en 5 minutos se pierde. El servidor tiene la sala
+     'game' en SALAS_CON_SUELO (no en SALAS_SALVAJES: en el pueblo no hay PvP).
+     Lo monta GameScene (solo el pueblo, por su clave). */
+  function montarSuelo(scene) {
+    if (!scene || !scene.add || scene.__gfSalvaje || scene.__gfSoltar) return;
+    var st = { scene: scene, vivo: true, soloSuelo: true, suelo: {}, efimeros: [], socket: null, oyentes: null,
+               dialogo: null, socketMiradoEn: 0 };
+    scene.__gfSoltar = st;
+    st.onApagar = function () { desmontarSuelo(scene); };
+    scene.events.once('shutdown', st.onApagar);
+    scene.events.once('destroy', st.onApagar);
+    texturasSueltas(scene);
+    atarSocket(st);
+    st.relojSuelo = setTimeout(function () { if (st.vivo) cargarSuelo(st); }, 1500);
+    st.onClic = function (pointer) { if (st.vivo) alClicMundo(st, pointer); };
+    if (scene.input) scene.input.on('pointerdown', st.onClic);
+    st.onUpdate = function (t) {
+      if (!st.vivo) return;
+      if (scene.player) recogerCercanos(st, pies(scene));
+      if (t - st.socketMiradoEn > 1000) { st.socketMiradoEn = t; atarSocket(st); }
+    };
+    scene.events.on('update', st.onUpdate);
+    return st;
+  }
+
+  function desmontarSuelo(scene) {
+    var st = scene && scene.__gfSoltar;
+    if (!st) return;
+    st.vivo = false;
+    clearTimeout(st.relojSuelo);
+    scene.events.off('update', st.onUpdate);
+    scene.events.off('shutdown', st.onApagar);
+    scene.events.off('destroy', st.onApagar);
+    if (scene.input && st.onClic) scene.input.off('pointerdown', st.onClic);
+    soltarSocket(st);
+    cerrarDialogo(st);
+    Object.keys(st.suelo).forEach(function (id) { quitarMonton(st, id, false); });
+    st.efimeros.slice().forEach(function (o) { try { if (o && o.scene) o.destroy(); } catch (e) {} });
+    st.efimeros.length = 0;
+    scene.__gfSoltar = null;
+  }
+
   window.GFSalvaje = {
     montar: montar,
     desmontar: desmontar,
+    montarSuelo: montarSuelo,
+    desmontarSuelo: desmontarSuelo,
     _interno: {
       ESPECIES: ESPECIES, SOLTABLES: SOLTABLES, estado: function (s) { return s && s.__gfSalvaje; },
       empujarJugador: empujarJugador, recibirTajo: recibirTajo, tajoPvp: tajoPvp, ritmo: ritmo, libre: libre,

@@ -355,6 +355,47 @@ html body #missions-panel {
   max-height: calc(100vh - 150px) !important;
   max-width: min(800px, calc(100vw - 2 * (var(--gfh-rb, 50px) + 26px))) !important;
 }
+/* (2026-11-28) "Acomoda el panel, se ve mal en teléfono" (captura de Farmer Joe cortado y con los
+   botones redondos encima). En el teléfono no cabe dejar libre la columna de botones a los dos
+   lados: en uno de 375 px el panel se quedaba en 223 px de ancho y cada misión medía 250 px de
+   alto. Aquí ocupa la pantalla menos un margen, va delante del HUD (1001) y se desplaza por
+   dentro; los tres premios van en una fila. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 520px) {
+  html body #missions-panel {
+    top: 50% !important;
+    width: calc(100vw - 16px) !important;
+    max-width: 640px !important;
+    max-height: calc(100vh - 16px) !important;
+    max-height: calc(var(--app-height, 100dvh) - 16px) !important;
+  }
+  html body #missions-panel .missions-header { padding: 12px 12px 10px !important; }
+  html body #missions-panel .missions-content { padding: 10px !important; }
+  html body #missions-panel .mission-card { padding: 12px !important; gap: 10px !important; }
+  html body #missions-panel .mission-rewards {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  html body #missions-panel .reward-item {
+    flex: 1 1 calc(33.333% - 6px) !important;
+    min-width: 0 !important;
+    justify-content: center !important;
+    padding: 6px 4px !important;
+    gap: 5px !important;
+  }
+  html body #missions-panel .reward-item .item-icon { width: 20px !important; height: 20px !important; flex: 0 0 20px !important; }
+  html body #missions-panel :is(.exp-reward, .item-reward) { font-size: 10px !important; white-space: nowrap !important; }
+  html body #missions-panel .missions-footer { padding: 10px 12px !important; }
+}
+/* Teléfono apaisado: hay ancho de sobra, así que la columna de botones (dos filas de 40 px a la
+   derecha) se queda libre a los dos lados, como en el ordenador. */
+@media (pointer: coarse) and (max-height: 520px) and (min-width: 600px) {
+  html body #missions-panel { max-width: min(640px, calc(100vw - 2 * 104px)) !important; }
+}
+@media (max-width: 360px) {
+  html body #missions-panel :is(.exp-reward, .item-reward) { font-size: 8px !important; }
+  html body #missions-panel .reward-item .item-icon { width: 16px !important; height: 16px !important; flex-basis: 16px !important; }
+}
 html body #gfnt { z-index: 1001 !important; }            /* tiendas de los NPC (gf-npc-tiendas.js); su velo #gfnt-fondo, 990 */
 html body #trash-hub { z-index: 1001 !important; }       /* index.html le pone 1000 en línea */
 html body #trash-quantity-selector { z-index: 1002 !important; }

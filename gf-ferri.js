@@ -39,6 +39,20 @@
  *   Mientras navega: sin teclado ni ratón, y `_resolverChoqueJugador` no
  *   choca (como en gf-botes): la cubierta está sobre el agua.
  *
+ * LOS PASAJEROS ENTEROS (2026-11-28)
+ *   "La mascota se queda aparte; de regreso se bugea y se cae el personaje y
+ *   la mascota, o no pasa del mapa por un rato."
+ *   · La mascota sube de un salto con su dueño y va quieta en la cubierta, a
+ *     proa (SITIO_MASCOTA). Si el viaje no empieza, baja al muelle por el
+ *     lado de tierra, en un sitio que se pisa (el agua es un muro para ella).
+ *   · A bordo, el cuerpo del jugador no choca con los bordes del mundo: el
+ *     barco sale del mapa y él va en la cubierta. Antes se le sujetaba al
+ *     borde y se quedaba de pie sobre el agua mientras el barco se iba.
+ *   · El viaje pagado le pasa `alCancelar` a GFViaje.viajar: si el guardado
+ *     no deja salir, vuelve al muelle y devuelve el billete (antes, negro).
+ *   · Con la bolsa aún cargando (savegg se niega), el barquero espera.
+ *   Probado en tools/ferri-pasajeros.test.cjs.
+ *
  * CÓMO SE ENGANCHA
  *   GameScene (en el arranque de una vez, junto a GFBotes) y ZonasScenes:
  *     window.GFFerri && window.GFFerri.montar(this);
@@ -59,9 +73,15 @@
   // Cotas del dibujo a 1x (tools/generar-ferri.py; las repite ferri.json).
   var CUADRO = 152, CENTRO = 76, AGUA = 146, BORDA_LEJOS = 106;
   var SITIO_BARQUERO = [72, 130], SITIO_PASAJERO = [88, 130];
+  var SITIO_MASCOTA = [114, 128];              // sus patas: a proa del pasajero, junto a las cajas
   var PIES = 44;                               // del centro del jugador a sus pies
   var CERCA = 210, LEJOS = 340;                // saluda / se cierra la tarjeta
   var ZARPA_MS = 3600, FUNDIDO_MS = 700;
+  var BOLSA_MS = 300, BOLSA_VUELTAS = 50;      // se espera a la bolsa hasta 15 s
+  /* Dónde baja la mascota si el viaje no empieza, desde el jugador en la
+     bajada: hacia tierra (−mira) y a sus pies. El muelle del pueblo es
+     estrecho; los primeros se pisan en los dos mapas (lo mira la prueba). */
+  var BAJADAS_MASCOTA = [[-56, 38], [-90, 38], [-40, 50], [-130, 38], [-56, 20], [-150, 30]];
 
   var NOMBRE = 'Ferryman Odo';
   var SITIOS = {
@@ -245,8 +265,9 @@
       if (t > st.saludoEn) { st.saludoEn = t + 25000; decirFrase(st); }
     }
     if (dir !== st.mira) { st.mira = dir; pb.setFrame(dir + '_1'); }
-    // La tarjeta se cierra si te vas lejos.
-    if (st.ui && !st.ocupado && d > LEJOS) cerrarTarjeta(st);
+    // La tarjeta se cierra si te vas lejos (también esperando a la bolsa: no
+    // se zarpa con el jugador lejos del muelle).
+    if (st.ui && (!st.ocupado || st.esperaBolsa) && d > LEJOS) cerrarTarjeta(st);
   }
 
   function decirFrase(st) {
@@ -331,7 +352,7 @@
     st.ui = { el: el, cuerpo: el.querySelector('.gffe-cuerpo'), precio: null };
     if (d.tipo === 'zona') {
       pintar(st, 'The ride home to <b>' + esc(d.nombre) + '</b> is free. We sail west and drop you on the village pier.',
-             null, '⛵ Sail home');
+             null, botonZarpar(st));
       return;
     }
     pintar(st, '⏳ Checking the fare…', null, null);
@@ -346,7 +367,14 @@
       (boton ? '<button type="button" class="gffe-btn gffe-si" data-a="si">' + boton + '</button>' : '') + '</div>';
   }
 
+  /** El botón de zarpar: gratis a casa, o con el precio que ya se miró. */
+  function botonZarpar(st) {
+    if (st.sitio.destino.tipo === 'zona') return '⛵ Sail home';
+    return st.ui && st.ui.precio > 0 ? '⛵ Sail (' + num(st.ui.precio) + ' Bronze)' : null;
+  }
+
   function cerrarTarjeta(st) {
+    pararEsperaBolsa(st);
     if (!st.ui) return;
     try { st.ui.el.remove(); } catch (e) {}
     st.ui = null;
@@ -395,7 +423,7 @@
       pintar(st, 'The crossing to <b>' + esc(d.nombre) + '</b> costs <b>' + num(st.ui.precio) + ' Bronze</b>, the same fare as the world map.',
              tienes === null ? null : (falta ? '<span class="gffe-mal">All your coins are worth ' + num(tienes) + ' Bronze.</span>'
                                              : 'Your coins are worth ' + num(tienes) + ' Bronze. Silver and gold are changed for you.'),
-             falta ? null : '⛵ Sail (' + num(st.ui.precio) + ' Bronze)', false);
+             falta ? null : botonZarpar(st), false);
     }).catch(function () { pintar(st, 'Connection error. Try again.', null, null, true); });
   }
 
@@ -405,6 +433,8 @@
     var scene = st.scene, d = st.sitio.destino;
     var no = impedimento(st);
     if (no) { pintar(st, no, null, null, true); return; }
+    // Antes de cobrar: con la bolsa a medio cargar no se puede guardar el viaje.
+    if (bolsaCargando(scene)) { esperarBolsa(st); return; }
     if (d.tipo === 'zona') { cerrarTarjeta(st); embarcar(st, null); return; }
     if (!(st.ui && st.ui.precio > 0)) return;
     st.ocupado = true;
@@ -425,7 +455,7 @@
       }
       var e = x.error;
       if (e === 'insufficient_funds') pintar(st, 'You need <b>' + num(x.need) + ' Bronze</b> and all your coins are worth ' + num(x.have) + ' Bronze.', null, null, true);
-      else if (e === 'precio_cambio') { st.ui.precio = Number(x.precio); pintar(st, 'The fare changed: <b>' + num(x.precio) + ' Bronze</b>.', null, '⛵ Sail (' + num(x.precio) + ' Bronze)'); }
+      else if (e === 'precio_cambio') { st.ui.precio = Number(x.precio); pintar(st, 'The fare changed: <b>' + num(x.precio) + ' Bronze</b>.', null, botonZarpar(st)); }
       else if (e === 'nivel_bajo') pintar(st, '🔒 ' + esc(d.nombre) + ' opens at <b>level ' + num(x.nivelMinimo) + '</b>. You are level ' + num(x.nivel) + '.', null, null, true);
       else if (e === 'vip_required') pintar(st, '👑 You need <b>VIP</b> to sail to ' + esc(d.nombre) + '. Get it from Rosalind the VIP Merchant, inside Farmer Joe’s house.', null, null, true);
       else if (e === 'fantasma') pintar(st, '👻 The ferry does not carry ghosts. Revive first — you can still <b>walk</b> to other maps on your own.', null, null, true);
@@ -437,15 +467,53 @@
     }).finally(function () { st.ocupado = false; });
   }
 
+  /* LA BOLSA (2026-11-28). Recién llegado a un mapa, el inventario aún se
+     está cargando y savegg() se niega a guardar (para no escribir una bolsa
+     vacía encima de la buena): el viaje no podía empezar, y se zarpaba, se
+     fundía a negro y se volvía al muelle. El barquero espera en el muelle. */
+  function bolsaCargando(scene) { return !!scene && scene._inventarioCargado === false; }
+  function esperarBolsa(st) {
+    var scene = st.scene;
+    pararEsperaBolsa(st);
+    st.ocupado = true;
+    var espera = st.esperaBolsa = { vueltas: 0, reloj: null };
+    pintar(st, '⏳ Your bag is still loading. ' + esc(NOMBRE) + ' casts off as soon as it is ready…', null, null);
+    var mirar = function () {
+      if (st.esperaBolsa !== espera || !st.vivo) return;
+      if (!bolsaCargando(scene)) { st.esperaBolsa = null; st.ocupado = false; zarpar(st); return; }
+      if (++espera.vueltas >= BOLSA_VUELTAS) {
+        st.esperaBolsa = null; st.ocupado = false;
+        pintar(st, 'Your bag is still loading. Try again in a moment.', null, botonZarpar(st), true);
+        return;
+      }
+      espera.reloj = setTimeout(mirar, BOLSA_MS);
+    };
+    espera.reloj = setTimeout(mirar, BOLSA_MS);
+  }
+  function pararEsperaBolsa(st) {
+    if (!st.esperaBolsa) return;
+    clearTimeout(st.esperaBolsa.reloj);
+    st.esperaBolsa = null;
+    st.ocupado = false;
+  }
+
   /* Sin teclado ni ratón mientras va a bordo (como el mapa del mundo), y sin
-     choques: la cubierta está sobre el agua. */
+     choques: la cubierta está sobre el agua. Tampoco con los bordes del
+     mundo: el barco sale del mapa y el pasajero va en él (2026-11-28). */
   function soltarMandos(st) {
-    var scene = st.scene, kb = scene.input && scene.input.keyboard;
+    var scene = st.scene, kb = scene.input && scene.input.keyboard, cuerpo = scene.player && scene.player.body;
     try { if (kb) { kb.enabled = false; if (typeof kb.resetKeys === 'function') kb.resetKeys(); } } catch (e) {}
     try { if (typeof scene.stopMouseMovement === 'function' && scene.mouseMovement && scene.player) scene.stopMouseMovement(); } catch (e) {}
     st.resolverPropio = Object.prototype.hasOwnProperty.call(scene, '_resolverChoqueJugador') ? scene._resolverChoqueJugador : undefined;
     st.resolverCambiado = true;
     scene._resolverChoqueJugador = function () { /* a bordo del ferri: lo coloca gf-ferri */ };
+    try {
+      if (cuerpo && cuerpo.collideWorldBounds) {
+        st.bordes = cuerpo;
+        if (typeof cuerpo.setCollideWorldBounds === 'function') cuerpo.setCollideWorldBounds(false);
+        else cuerpo.collideWorldBounds = false;
+      }
+    } catch (e) {}
   }
   function devolverMandos(st) {
     var scene = st.scene, kb = scene.input && scene.input.keyboard;
@@ -455,7 +523,83 @@
       st.resolverCambiado = false;
       st.resolverPropio = undefined;
     }
+    if (st.bordes) {
+      var cuerpo = st.bordes;
+      st.bordes = null;
+      try {
+        if (typeof cuerpo.setCollideWorldBounds === 'function') cuerpo.setCollideWorldBounds(true);
+        else cuerpo.collideWorldBounds = true;
+      } catch (e) {}
+    }
     try { if (kb) kb.enabled = typeof scene._tecladoLibre === 'function' ? scene._tecladoLibre() : true; } catch (e) {}
+  }
+
+  /* LA MASCOTA A BORDO (2026-11-28). La sigue el código de la escena, y el
+     agua es un muro para ella: se quedaba en el espigón. Aquí se la lleva, en
+     'postupdate' (después de que la escena la mueva), como al pasajero. */
+  function mascota(scene) {
+    var d = scene && scene.dog;
+    if (!d || !d.sprite || !d.sprite.scene || d.sprite.visible === false) return null;
+    if (scene.petData && scene.petData.equipped === false) return null;
+    return d;
+  }
+  function medioPerro(d) { return (Number(d.sprite.displayHeight) || 64) * 0.5; }
+  /** Quieta en `x, y` (su centro), mirando a `mira`, con su sombra y su nombre. */
+  function ponerMascota(scene, d, x, y, mira, prof) {
+    var s = d.sprite, lado = mira > 0 ? 'right' : 'left', quieta = mira > 0 ? 'perro_derecha_1' : 'perro_izquierda_1';
+    d.x = d.targetX = d.prevX = d.prevTargetX = x;
+    d.y = d.targetY = d.prevY = d.prevTargetY = y;
+    d.isMoving = false;
+    d.lastAnimState = 'idle';
+    d.lastFacing = d.desiredFacing = d.direction = lado;
+    d._lejosDesde = 0;
+    d.avoidSide = 0;
+    try {
+      if (s.anims && s.anims.isPlaying) s.anims.stop();
+      if (!s.texture || s.texture.key !== quieta) s.setTexture(quieta);
+      s.setPosition(x, y);
+      s.setDepth(prof);
+      if (d.shadowContainer) d.shadowContainer.setPosition(x, y + 22).setDepth(prof - 1);
+      if (scene.dogNameText) scene.dogNameText.setPosition(x, y - medioPerro(d) - 4).setDepth(prof + 1);
+    } catch (e) {}
+  }
+  /** En la cubierta (o a medio salto hacia ella), con el barco donde esté. */
+  function llevarMascota(st, dy) {
+    var scene = st.scene, d = mascota(scene);
+    if (!d) return;
+    var f = st.f, medio = medioPerro(d);
+    var pies = delCuadro(f, SITIO_MASCOTA[0], SITIO_MASCOTA[1]);
+    var x = pies.x, y = pies.y - medio + dy;
+    var k = st.fase === 'subiendo' && st.salto ? st.salto.t : 1;
+    if (k < 1 && st.perroDesde) {
+      x = st.perroDesde.x + (x - st.perroDesde.x) * k;
+      y = st.perroDesde.y + (y - st.perroDesde.y) * k - Math.sin(k * Math.PI) * 22;
+    }
+    // Encima de la borda lejana, debajo del casco cercano (le tapa las patas)
+    // y un poco detrás del pasajero, que está más cerca de la borda.
+    ponerMascota(scene, d, x, y, f.mira, pies.y + 2);
+  }
+  /** El viaje no empezó: al muelle, hacia tierra, donde se pise. */
+  function bajarMascota(st) {
+    var scene = st.scene, d = mascota(scene), p = scene.player;
+    if (!d || !p) return;
+    var mira = st.f.mira, w = Math.max(18, (Number(d.sprite.displayWidth) || 76) * 0.55), h = Math.max(14, medioPerro(d));
+    var libre = function (x, y) {
+      try { return typeof scene._chocaConEscenario !== 'function' || !scene._chocaConEscenario(x - w / 2, y - h / 2, w, h); }
+      catch (e) { return true; }
+    };
+    var sitio = null;
+    for (var i = 0; i < BAJADAS_MASCOTA.length && !sitio; i++) {
+      var q = { x: p.x + BAJADAS_MASCOTA[i][0] * mira, y: p.y + BAJADAS_MASCOTA[i][1] };
+      if (libre(q.x, q.y)) sitio = q;
+    }
+    // Ninguno libre (no debería): el primero, y la escena la saca de ahí.
+    if (!sitio) sitio = { x: p.x + BAJADAS_MASCOTA[0][0] * mira, y: p.y + BAJADAS_MASCOTA[0][1] };
+    ponerMascota(scene, d, sitio.x, sitio.y, mira, sitio.y + medioPerro(d));
+    // La referencia del jugador, también: si no, el primer frame calcula un
+    // salto gigante y la mascota sale disparada (como _pegarPerroAlJugador).
+    scene.prevPlayerX = p.x;
+    scene.prevPlayerY = p.y;
   }
 
   function embarcar(st, pago) {
@@ -468,10 +612,14 @@
     var mira = st.f.mira;
     scene.lastDirection = mira > 0 ? 'right' : 'left';
     try { p.anims.stop(); p.setTexture(mira > 0 ? 'player_right_1' : 'player_left_1'); } catch (e) {}
-    // De un salto a la cubierta.
+    // De un salto a la cubierta. La mascota salta a la vez, desde donde esté
+    // (o desde los pies del jugador, si se había quedado lejos).
     var meta = delCuadro(st.f, SITIO_PASAJERO[0], SITIO_PASAJERO[1]);
     var desde = { x: p.x, y: p.y }, hasta = { x: meta.x, y: meta.y - PIES };
-    var salto = { t: 0 };
+    var salto = st.salto = { t: 0 };
+    var perro = mascota(scene);
+    st.perroDesde = !perro ? null
+      : (Math.hypot(perro.x - p.x, perro.y - p.y) < 400 ? { x: perro.x, y: perro.y } : { x: p.x - 40 * mira, y: p.y + 20 });
     st.tweenSalto = scene.tweens.add({
       targets: salto, t: 1, duration: 620, ease: 'Sine.easeInOut',
       onUpdate: function () {
@@ -490,15 +638,17 @@
   }
 
   /* El pasajero va donde vaya la cubierta: después del update de la escena,
-     que lo habría movido o le habría puesto la profundidad de sus pies. */
+     que lo habría movido o le habría puesto la profundidad de sus pies. Y su
+     mascota, también durante el salto (al jugador lo lleva entonces el tween).
+     Sin sujetarlo a los bordes del mapa: el barco sale de él, y él en el barco. */
   function fijarPasajero(st) {
-    if (st.fase !== 'navegando' && st.fase !== 'llegando') return;
+    if (st.fase !== 'subiendo' && st.fase !== 'navegando' && st.fase !== 'llegando') return;
     var scene = st.scene, p = scene.player;
-    if (!p || !p.scene) return;
     var dy = st.vaiven ? st.vaiven.dy : 0;
+    llevarMascota(st, dy);
+    if (st.fase === 'subiendo' || !p || !p.scene) return;
     var m = delCuadro(st.f, SITIO_PASAJERO[0], SITIO_PASAJERO[1]);
-    var ancho = scene.map ? scene.map.widthInPixels : Infinity;
-    p.x = Math.max(24, Math.min(ancho - 24, m.x));
+    p.x = m.x;
     p.y = m.y - PIES + dy;
     p.setDepth(m.y + 2);
     if (scene.usuariox) { try { scene.usuariox.setDepth(m.y + 3); } catch (e) {} }
@@ -525,9 +675,18 @@
   function viajar(st) {
     var scene = st.scene, d = st.sitio.destino;
     if (d.tipo === 'pagado') {
-      var fue = false;
-      try { fue = !!(window.GFViaje && window.GFViaje.viajar({ mundo: d.mundo, x: d.x, y: d.y })); } catch (e) { fue = false; }
-      if (!fue) { devolver(st, st.pago); volverAlMuelle(st, 'The ferry could not leave the harbor.'); }
+      var fue = false, pago = st.pago, cancelado = false;
+      // Si el guardado no deja salir, GFViaje deja la escena como estaba y
+      // avisa ("Could not save your progress"): aquí se vuelve al muelle y se
+      // devuelve el billete. Antes la pantalla se quedaba en negro.
+      var alCancelar = function () {
+        if (cancelado) return;
+        cancelado = true;
+        devolver(st, pago);
+        if (st.vivo) volverAlMuelle(st, null);
+      };
+      try { fue = !!(window.GFViaje && window.GFViaje.viajar({ mundo: d.mundo, x: d.x, y: d.y, alCancelar: alCancelar })); } catch (e) { fue = false; }
+      if (!fue && !cancelado) { cancelado = true; devolver(st, pago); volverAlMuelle(st, 'The ferry could not leave the harbor.'); }
       return;
     }
     var p = null;
@@ -539,14 +698,21 @@
 
   /** El viaje no empezó: el barco vuelve a su sitio y el pasajero baja al muelle. */
   function volverAlMuelle(st, texto) {
-    var scene = st.scene, p = scene.player, cam = scene.cameras && scene.cameras.main;
+    var scene = st.scene, p = scene.player, cam = scene.cameras && scene.cameras.main, b = st.sitio.bajada;
     pararTweens(st);
     st.f.x = st.sitio.ferri.x;
     st.fase = 'amarrado';
-    if (p && p.scene) { p.x = st.sitio.bajada.x; p.y = st.sitio.bajada.y; }
+    if (p && p.scene) {
+      p.x = b.x; p.y = b.y;
+      try { if (p.body && typeof p.body.reset === 'function') p.body.reset(b.x, b.y); } catch (e) {}
+      scene.posicionplayerx = b.x; scene.posicionplayery = b.y;
+      bajarMascota(st);
+    }
     devolverMandos(st);
     try { if (cam) { cam.resetFX(); cam.fadeIn(400, 0, 0, 0); } } catch (e) {}
     colocar(st);
+    // Los demás lo vieron irse hacia el borde: que lo vean otra vez en el muelle.
+    try { if (typeof scene.sendPlayerMovement === 'function') scene.sendPlayerMovement(); } catch (e) {}
     if (texto) avisar(scene, texto, 'warning');
   }
 
@@ -585,7 +751,7 @@
     if (!st) return;
     st.vivo = false;
     scene.__gfFerri = null;
-    cerrarTarjeta(st);
+    cerrarTarjeta(st);                           // y la espera de la bolsa, si la había
     quitarBocadillo(st);
     pararTweens(st);
     if (st.tweenVaiven) { try { st.tweenVaiven.stop(); } catch (e) {} }
@@ -606,8 +772,15 @@
     return s ? s.excluir.map(function (z) { return { x: z.x, y: z.y, width: z.width, height: z.height }; }) : [];
   }
 
+  /** ¿Va el jugador a bordo del ferri (subiendo, navegando o llegando)? Para
+      que la caña no ofrezca pescar desde la cubierta (2026-11-28). */
+  function aBordo(scene) {
+    var st = scene && scene.__gfFerri;
+    return !!st && (st.fase === 'subiendo' || st.fase === 'navegando' || st.fase === 'llegando');
+  }
+
   window.GFFerri = {
-    montar: montar, desmontar: desmontar, excluir: excluir, SITIOS: SITIOS,
+    montar: montar, desmontar: desmontar, excluir: excluir, aBordo: aBordo, SITIOS: SITIOS,
     COTAS: { CUADRO: CUADRO, CENTRO: CENTRO, AGUA: AGUA, BORDA_LEJOS: BORDA_LEJOS, ESCALA: ESCALA, PIES: PIES,
              BARQUERO: SITIO_BARQUERO, PASAJERO: SITIO_PASAJERO },
     _interno: { estado: function (s) { return s && s.__gfFerri; }, delCuadro: delCuadro, impedimento: impedimento,

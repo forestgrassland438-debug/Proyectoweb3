@@ -91,6 +91,12 @@
 
   var POR_FRAME    = 4;    // sombras nuevas por fotograma
   var REVISA_FRAME = 12;   // sombras repasadas por fotograma
+  /* (2026-11-28) Texturas NUEVAS por fotograma, como mucho. Hornear una (dibujo
+     cizallado + difuminado) es lo caro; reutilizarla no cuesta nada. Con los
+     mapas de fuera (cientos de cosas, porFrame alto) un fotograma podía
+     hornear una docena de golpe: un tirón al entrar. */
+  var HORNOS_FRAME = 2;
+  var hornosEsteFrame = 0;
 
   /* Cuánto exagera la sombra el balanceo del árbol: la copa se mueve poco, la
      punta de una sombra larga mucho más. Con tope, para que la base no se
@@ -254,6 +260,7 @@
       scene.__gfSombras ? scene.__gfSombras.revisionHorno || 0 : 0]);
     var previa = cache[receta];
     if (previa && previa.origen === tex && scene.textures.get(previa.clave) === previa.textura) return previa;
+    hornosEsteFrame++;                       // una textura nueva: cuenta para el tope del fotograma
     var clave;
     do { clave = 'gfsom_' + (++serieHorno); } while (scene.textures.exists(clave));
 
@@ -530,7 +537,9 @@
       luz: luzDelDia(),
       cursor: 0,
       viento: { dir: 1, fuerza: 0 },
-      porFrame: opciones.porFrame || POR_FRAME
+      porFrame: opciones.porFrame || POR_FRAME,
+      // (2026-11-28) Las de cerca del jugador primero (mapas de cientos de cosas).
+      cercaPrimero: !!opciones.cercaPrimero
     };
     scene.__gfSombras = st;
     hornosDe(scene).escenas.add(scene);
@@ -542,10 +551,23 @@
       var viento = vientoAhora(st.viento);
       var sopla = viento.fuerza > 0.02;
 
+      /* 0. (2026-11-28) La primera vez, la cola por cercanía: entras y ves ya
+            las de alrededor, no las del otro lado del mapa. */
+      if (st.cercaPrimero && st.pendientes.length) {
+        st.cercaPrimero = false;
+        var pj = scene.player, cam = scene.cameras && scene.cameras.main;
+        var mx = pj ? pj.x : cam ? cam.worldView.centerX : 0, my = pj ? pj.y : cam ? cam.worldView.centerY : 0;
+        var dist = function (it) { var s = it && it.spr; return s ? (s.x - mx) * (s.x - mx) + (s.y - my) * (s.y - my) : Infinity; };
+        st.pendientes.sort(function (a, b) { return dist(a) - dist(b); });
+      }
+
       /* 1. Ir creando las que faltan, de pocas en pocas. La primera de cada
-            textura además la DIBUJA (ver hornear); las demás la reutilizan. */
+            textura además la DIBUJA (ver hornear); las demás la reutilizan.
+            Y como mucho HORNOS_FRAME texturas nuevas en este fotograma. */
+      hornosEsteFrame = 0;
       var n = Math.min(st.porFrame, st.pendientes.length);
       for (i = 0; i < n; i++) {
+        if (hornosEsteFrame >= HORNOS_FRAME) break;
         var item = st.pendientes.shift();
         if (!item || !util(item.spr)) continue;
         d = crearSombra(scene, item);
@@ -583,6 +605,20 @@
         }
         colocar(st, d, viento);
         st.cursor++;
+      }
+
+      /* 4. (2026-11-28) Encendida y apagada CON su dueño, en el mismo
+            fotograma. Fuera del pueblo, el recorte de lo lejano (gf-recorte.js)
+            apaga y enciende cientos de árboles y lápidas al andar: solo con el
+            repaso rotativo, la sombra llegaba hasta cien fotogramas tarde (un
+            árbol recién encendido sin sombra, una sombra sola donde ya no hay
+            nada). Una comparación por sombra; se escribe solo lo que cambia. */
+      var deDia = st.luz > 0.02;
+      for (i = 0; i < st.sombras.length; i++) {
+        d = st.sombras[i];
+        if (!d.spr) continue;
+        var ver = deDia && d.dueno.visible !== false;
+        if (d.spr.visible !== ver) d.spr.setVisible(ver);
       }
     };
     scene.events.on('update', st.onUpdate);

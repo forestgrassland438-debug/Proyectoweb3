@@ -32,7 +32,9 @@
   // (2026-10-21) + los botones de pescar y de bajar del bote: en pantallas
   // estrechas el panel de poderes caía encima de ellos.
   var OBSTACULOS = '#round-buttons-container .round-btn, #quick-slots-bar, #open-chat-btn, #gf-espada-btn, ' +
-    '#inv-shortcut-btn, .corner-box, #toggle-hud-btn, #gf-jefe-mina, #gf-serpiente-barra, #gf-pesca-btn, #gf-bote-btn, #gf-poderes-libres';
+    '#inv-shortcut-btn, .corner-box, #toggle-hud-btn, #gf-jefe-mina, #gf-serpiente-barra, #gf-pesca-btn, #gf-bote-btn, #gf-poderes-libres, ' +
+    // (2026-11-28) Y el cartel del tutorial: los poderes de la espada también lo tapaban.
+    '#gf-tutorial-banner';
 
   function visible(el) {
     if (!el || !el.isConnected || el.hidden || el.closest('[hidden]')) return false;
@@ -133,6 +135,52 @@
     MOVIBLES.forEach(function (s) { apartar(s, colocados); });
   }
 
+  /* ── 3. El cartel del tutorial (2026-11-28) ──
+     GameScene y tiendajuego lo ponen a lo ancho (min(92vw, 760px)) encima de la barra rápida.
+     En los teléfonos llegaba hasta la columna de botones redondos y el botón del chat: los
+     tapaba y su ✕ caía encima de "Skills". Si pisa alguno, se estrecha al hueco que dejan. Lo
+     llama la escena cada vez que lo coloca (cada 700 ms): se mide primero a lo ancho. */
+  var ESTORBOS_CARTEL = '#round-buttons-container .round-btn, #open-chat-btn, #inv-shortcut-btn';
+  var ANCHO_CARTEL = 'min(92vw,760px)';
+  function encajarCartel(el) {
+    if (!el || !el.isConnected) return;
+    el.style.left = '50%';
+    el.style.transform = 'translateX(-50%)';
+    el.style.width = ANCHO_CARTEL;
+    var r = el.getBoundingClientRect();
+    if (r.width < 10 || r.height < 4) return;
+    // Se estrecha DENTRO de su ancho de siempre: si se aparta por un lado, el otro no crece.
+    var W = window.innerWidth, izq0 = Math.max(8, r.left), der0 = Math.min(W - 8, r.right);
+    var izq = izq0, der = der0, medio = (r.left + r.right) / 2;
+    var lista = document.querySelectorAll(ESTORBOS_CARTEL);
+    for (var i = 0; i < lista.length; i++) {
+      var o = lista[i];
+      if (!visible(o)) continue;
+      var b = o.getBoundingClientRect();
+      if (!pisa(r, b)) continue;
+      if ((b.left + b.right) / 2 >= medio) der = Math.min(der, b.left - 8);
+      else izq = Math.max(izq, b.right + 8);
+    }
+    // Los poderes C/X: si al cartel le sobra ancho, les deja su sitio preferido (en el teléfono
+    // apaisado, encima del chat); si no (teléfono vertical), son ellos los que suben encima del
+    // cartel (gf-poderes.js, hueco()). `data-sitio` es su sitio preferido, no el final.
+    var pod = document.getElementById('gf-poderes-libres');
+    var sitio = pod && visible(pod) ? String(pod.getAttribute('data-sitio') || '').split(',').map(Number) : [];
+    if (sitio.length === 4 && sitio.every(isFinite)) {
+      var pr = { left: sitio[0], top: sitio[1], right: sitio[2], bottom: sitio[3] };
+      if (pisa(r, pr)) {
+        var i2 = izq, d2 = der;
+        if ((pr.left + pr.right) / 2 >= medio) d2 = Math.min(d2, pr.left - 8);
+        else i2 = Math.max(i2, pr.right + 8);
+        if (d2 - i2 >= Math.max(420, W * 0.55)) { izq = i2; der = d2; }
+      }
+    }
+    if (izq === izq0 && der === der0) return;
+    el.style.left = izq + 'px';
+    el.style.transform = 'none';
+    el.style.width = Math.max(160, der - izq) + 'px';
+  }
+
   var pedido = 0, montado = false, observadorCuerpo = null;
   function pronto() {
     if (!montado || pedido) return;
@@ -211,5 +259,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar, { once: true });
   else montar();
 
-  window.GFHudAjuste = { ajustar: ajustar, montar: montar, destroy: destroy };
+  window.GFHudAjuste = { ajustar: ajustar, montar: montar, destroy: destroy, encajarCartel: encajarCartel };
 })();

@@ -122,6 +122,7 @@
   <link rel="stylesheet" href="./gf-invitaciones.css?v=22.5.2dce2eb76426">
   <script src="./gf-character-skills.js?v=22.5.b87ce67311d6" defer></script>
   <script src="./gf-espada.js?v=20261102.ampl3" defer></script>
+  <script src="./gf-comer.js?v=20261129.comer1" defer></script>
   <script src="./gf-poderes.js?v=22.6.21b5fa37b2cf" defer></script>
   <script src="./gf-npc-tiendas.js?v=22.9.cde910472bb7" defer></script>
   <script src="./gf-vaca.js?v=20261102.ampl3" defer></script>
@@ -908,6 +909,7 @@
         <div class="ga-vida" id="bzYoVidaBarra"><i id="bzYoVida"></i><b id="bzYoVidaTxt"></b></div>
         <div class="ga-yo-extra">
           <span class="ga-dato" title="Power bones: +10% damage and health each"><img src="./Game/Source/arena/hueso.png" alt="Power bones"><b id="bzYoHuesos">0</b></span>
+          <span class="ga-dato ga-dato-ataque" title="Attack bonus: +10% per power bone, +15% per strength potion (up to 5)"><img src="./Game/Source/arena/fuerza.png" alt="Attack bonus"><b id="bzYoAtaque">+0%</b></span>
           <span class="ga-dato" title="Knockouts"><img src="./Game/Source/arena/ko.png" alt="Knockouts"><b id="bzYoBajas">0</b></span>
           <span class="ga-poder hidden" id="bzYoEscudo" title="Shield"><img src="./Game/Source/arena/escudo.png" alt="Shield"><b></b></span>
           <span class="ga-poder ga-poder-rapidez hidden" id="bzYoRapidez" title="Speed"><img src="./Game/Source/arena/rapidez.png" alt="Speed"><b></b></span>
@@ -917,7 +919,7 @@
     <div class="ga-centro">
       <div class="ga-modo-txt" id="bzModo">Arena</div>
       <div class="ga-marcador">
-        <span class="ga-marca" title="Time left"><img src="./Game/Source/arena/reloj.png" alt=""><b id="bzReloj">--:--</b></span>
+        <span class="ga-marca" title="Time until the gas covers the whole arena"><img src="./Game/Source/arena/reloj.png" alt=""><b id="bzReloj">--:--</b></span>
         <span class="ga-marca" title="Fighters still standing"><img src="./Game/Source/arena/vivos.png" alt=""><b id="bzQuedan">-</b></span>
       </div>
       <div class="ga-gas hidden" id="bzGasEstado" title="The gas closes in from the edges: stay in the middle"><img src="./Game/Source/arena/gas.png" alt=""><span id="bzGasTxt"></span></div>

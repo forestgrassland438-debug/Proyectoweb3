@@ -320,7 +320,7 @@
       <label class="switch"><input type="checkbox" id="autoActivo"> Automatic missions ON</label>
     </div>
     <div class="row" style="margin-top:10px">
-      <div class="field"><label for="autoCuantas">Missions per day (1-10)</label><input id="autoCuantas" type="number" min="1" max="10" value="3"></div>
+      <div class="field"><label for="autoCuantas">Missions per day (always 10)</label><input id="autoCuantas" type="number" value="10" readonly aria-readonly="true" title="Every NPC hands out 10 automatic missions a day. A day that was saved with fewer is topped up when players open the panel."></div>
       <div class="field"><label for="autoPesoE">Weight: deliver items</label><input id="autoPesoE" type="number" min="0" max="100" value="60"></div>
       <div class="field"><label for="autoPesoC">Weight: hunt monsters</label><input id="autoPesoC" type="number" min="0" max="100" value="40"></div>
       <div class="field"><label for="autoHora">Reset hour (UTC)</label><input id="autoHora" type="number" min="0" max="23" value="0"></div>
@@ -873,7 +873,7 @@
     loadedRulesNpc = $('npc').value;
     $('autoNpcLabel').textContent = '— ' + $('npc').value + (r.porDefecto ? ' (default rules, not saved yet)' : '');
     $('autoActivo').checked = !!r.activo;
-    $('autoCuantas').value = r.cuantas || 3;
+    $('autoCuantas').value = 10;   // (2026-11-28) siempre 10: el servidor no deja otra cifra
     $('autoPesoE').value = r.pesoEntregar != null ? r.pesoEntregar : 60;
     $('autoPesoC').value = r.pesoCazar != null ? r.pesoCazar : 40;
     $('autoHora').value = r.horaReinicio || 0;
@@ -891,7 +891,7 @@
   function leerReglas() {
     var n = function (id) { return parseInt($(id).value, 10) || 0; };
     return {
-      activo: $('autoActivo').checked, cuantas: n('autoCuantas'), semilla: loadedSeed,
+      activo: $('autoActivo').checked, cuantas: 10, semilla: loadedSeed,
       pesoEntregar: n('autoPesoE'), pesoCazar: n('autoPesoC'), horaReinicio: n('autoHora'),
       pedidos: edPedidos ? edPedidos._leer() : [], presas: edPresas ? edPresas._leer() : [],
       premios: [], probPremio: 0,

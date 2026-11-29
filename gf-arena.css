@@ -650,6 +650,8 @@ html body #battleUI.ga-ui {
   color: #c9fff4;
 }
 .ga-poder-rapidez { background: rgba(123, 240, 212, .14); }
+/* (2026-11-29) El ataque de más (huesos y pociones de fuerza), en rojo. */
+.ga-dato-ataque b { color: #ffb3a1; }
 
 .ga-centro {
   grid-area: centro;

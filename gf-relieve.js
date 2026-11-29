@@ -56,9 +56,12 @@
        que se viera nada. Además, ningún lienzo vacío se toca (ver lienzoVacio). */
     [/^player(_|$)/, 0.55, 0, true], [/^sb_[^_].*_player_/, 0.55, 0, true], [/^gfp_(?!(huella|polvo|anillo|corcho|onda|gota|rafaga)$)/, 0.55, 0, true],
     [/^perro_/, 0.4, 0, true], [/^NPC/, 0.55, 0, true], [/^bz_esp_perro_/, 0.4, 0, true],
-    // Árboles, arbustos, tocones y troncos del pueblo, del mapa salvaje y los
-    // dos pinos del menú (`arbolxd`).
-    [/^(pinos_png|arbol_png|arbustos?_png|arbusto_formado\d*_png|arbolxd)$/, 1, 9], [/^tronco_/, 1, 9], [/^sv_arbol_/, 1, 9],
+    // Arbustos y troncos del pueblo y los dos pinos del menú (`arbolxd`).
+    // (2026-11-28) Los árboles del pueblo (pinos_png, arbol_png, arbustos_png),
+    // sus tocones y los del mapa salvaje (sv_arbol_) ya NO: los dibuja el motor
+    // (tools/gf_arboles_antiguos.py) con su relieve hecho, y este encima los
+    // dejaba en tres bandas.
+    [/^(arbusto_png|arbusto_formado\d*_png|arbolxd)$/, 1, 9], [/^tronco_(?!(pinos|arbusto|arbol_seco)_png$)/, 1, 9],
     // La estatua del gato, las farolas y los pilares del portal: lo mismo, más suave.
     [/^(estatua_gato_png|postas(_encendido)?_png|pilar_portal\d_png)$/, 0.8, 6],
     // Las casas y el molino: su propio relieve (ver relieveCasa).

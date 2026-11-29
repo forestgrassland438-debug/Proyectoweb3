@@ -400,7 +400,7 @@
     return r.width > 8 && r.height > 8 ? r : null;
   }
   var ESTORBOS_HUD = '#cajahub, .corner-box, #round-buttons-container .round-btn, #quick-slots-bar, #inv-shortcut-btn, #gf-espada-btn, ' +
-    '#toggle-hud-btn, #gf-pesca-btn, #gf-bote-btn, #gf-espada-poderes, #open-chat-btn';
+    '#toggle-hud-btn, #gf-pesca-btn, #gf-bote-btn, #gf-espada-poderes, #open-chat-btn, #gf-tutorial-banner';
   function pisaHud(r, panel) {
     var lista = document.querySelectorAll(ESTORBOS_HUD);
     for (var i = 0; i < lista.length; i++) {
@@ -411,6 +411,65 @@
       if (Math.min(r.right, b.right) - Math.max(r.left, b.left) > 2 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 2) return true;
     }
     return false;
+  }
+  /* (2026-11-28) "Los botones de poderes no están acomodados: tapan los botones redondos, paneles
+     y el escrito del tutorial, en teléfonos y PC" (captura: la C y la X encima del cartel del
+     tutorial). El sitio de siempre se calculaba contra el botón del chat o la barra rápida y no
+     miraba nada más. Ahora, si pisa algo de esta lista, se busca el hueco más cercano: hacia
+     arriba (el pulgar sigue llegando), hacia la izquierda y, si no, las dos cosas a la vez.
+     No cuentan los que se apartan de ESTE panel (pescar, el bote, los poderes de la espada en
+     gf-hud-ajuste.js): si contaran, se perseguirían. */
+  var ESTORBOS_SIEMPRE = '#hub, #cajahub, .corner-box, #round-buttons-container .round-btn, #quick-slots-bar, ' +
+    '#inv-shortcut-btn, #gf-espada-btn, #toggle-hud-btn, #open-chat-btn, #gf-tutorial-banner, #gf-jefe-mina, #gf-serpiente-barra';
+  function seVe(e) {
+    if (!e || !e.isConnected || e.hidden) return false;
+    for (var p = e; p && p !== document.body; p = p.parentElement) {
+      var cs = getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return false;
+    }
+    return true;
+  }
+  function estorbos(panel) {
+    var out = [], lista = document.querySelectorAll(ESTORBOS_SIEMPRE);
+    for (var i = 0; i < lista.length; i++) {
+      var e = lista[i];
+      if (e === panel || panel.contains(e) || e.contains(panel) || !seVe(e)) continue;
+      var b = e.getBoundingClientRect();
+      if (b.width >= 4 && b.height >= 4) out.push(b);
+    }
+    var abierto = cajaChatAbierto();
+    if (abierto) out.push(abierto);
+    return out;
+  }
+  /** [left, bottom] libre más cerca de (left, bottom), o null si no hay. */
+  function hueco(left, bottom, ancho, alto, obst, H, Wv) {
+    var libre = function (l, b) {
+      var r = { left: l, right: l + ancho, top: H - b - alto, bottom: H - b };
+      if (r.left < 6 || r.right > Wv - 6 || r.top < 6 || r.bottom > H - 4) return false;
+      for (var i = 0; i < obst.length; i++) {
+        var o = obst[i];
+        if (Math.min(r.right, o.right) - Math.max(r.left, o.left) > 2 &&
+            Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 2) return false;
+      }
+      return true;
+    };
+    if (libre(left, bottom)) return [left, bottom];
+    var dy, dx, topeY = H * 0.6;
+    for (dy = 8; dy <= topeY; dy += 8) if (libre(left, bottom + dy)) return [left, bottom + dy];
+    // A los lados, primero lo más cerca (izquierda antes que derecha a la misma distancia).
+    for (dx = 8; dx <= Wv; dx += 8) {
+      if (libre(left - dx, bottom)) return [left - dx, bottom];
+      if (libre(left + dx, bottom)) return [left + dx, bottom];
+    }
+    // Las dos cosas: en el teléfono apaisado, con el cartel del tutorial a lo ancho y la ficha
+    // del jugador arriba a la izquierda, el único hueco queda arriba y a la derecha.
+    for (dy = 8; dy <= topeY; dy += 8) {
+      for (dx = 8; dx <= Wv; dx += 8) {
+        if (libre(left - dx, bottom + dy)) return [left - dx, bottom + dy];
+        if (libre(left + dx, bottom + dy)) return [left + dx, bottom + dy];
+      }
+    }
+    return null;
   }
   function colocar(st) {
     var panel = st.panel;
@@ -430,13 +489,24 @@
     }
     // En el teléfono el botón del chat va a la derecha: el panel no se puede salir por ahí.
     left = Math.max(8, Math.min(left, Wv - ancho - 8));
+    /* (2026-11-28) El sitio PREFERIDO, para que el cartel del tutorial le deje hueco cuando le
+       sobra ancho (GFHudAjuste.encajarCartel). Se publica el preferido y no el final: con el
+       final, cartel y panel se irían apartando el uno del otro sin parar. */
+    var pref = [Math.round(left), Math.round(H - bottom - alto), Math.round(left + ancho), Math.round(H - bottom)].join(',');
+    if (panel.getAttribute('data-sitio') !== pref) panel.setAttribute('data-sitio', pref);
     /* EL CHAT ABIERTO MANDA (2026-11-10). "El panel de poderes C, X, H tapa el panel de chat
        en resoluciones bajas": el sitio se calculaba contra el BOTÓN del chat, y al abrirse el
        panel de mensajes (mucho más grande) los poderes quedaban encima. Si lo pisa, se prueba
        encima del chat, a su derecha y a su izquierda; y si no cabe en ningún sitio sin pisar
        otro control, se guarda mientras el chat esté abierto (escribiendo no se usan). */
     var abierto = cajaChatAbierto(), tapado = false;
-    if (abierto) {
+    var pisaChat = !!abierto && Math.min(left + ancho, abierto.right) - Math.max(left, abierto.left) > 2 &&
+                   Math.min(H - bottom, abierto.bottom) - Math.max(H - bottom - alto, abierto.top) > 2;
+    if (!pisaChat) {
+      // (2026-11-28) El sitio de siempre, o el hueco libre más cercano (ver hueco()).
+      var sitio = hueco(left, bottom, ancho, alto, estorbos(panel), H, Wv);
+      if (sitio) { left = sitio[0]; bottom = sitio[1]; }
+    } else {
       var caben = function (l, b) {
         var r = { left: l, right: l + ancho, top: H - b - alto, bottom: H - b };
         if (r.left < 6 || r.right > Wv - 6 || r.top < 6 || r.bottom > H - 4) return false;
@@ -444,19 +514,15 @@
                         Math.min(r.bottom, abierto.bottom) - Math.max(r.top, abierto.top) > 2;
         return !sobreChat && !pisaHud(r, panel);
       };
-      var pisaChat = Math.min(left + ancho, abierto.right) - Math.max(left, abierto.left) > 2 &&
-                     Math.min(H - bottom, abierto.bottom) - Math.max(H - bottom - alto, abierto.top) > 2;
-      if (pisaChat) {
-        var sitios = [
-          [Math.max(8, Math.min(abierto.left, Wv - ancho - 8)), H - abierto.top + 8],      // encima
-          [abierto.right + 8, H - abierto.bottom + 4],                                      // a su derecha
-          [abierto.left - ancho - 8, H - abierto.bottom + 4]                                // a su izquierda
-        ], puesto = false;
-        for (var i = 0; i < sitios.length && !puesto; i++) {
-          if (caben(sitios[i][0], sitios[i][1])) { left = sitios[i][0]; bottom = sitios[i][1]; puesto = true; }
-        }
-        tapado = !puesto;
+      var sitios = [
+        [Math.max(8, Math.min(abierto.left, Wv - ancho - 8)), H - abierto.top + 8],      // encima
+        [abierto.right + 8, H - abierto.bottom + 4],                                      // a su derecha
+        [abierto.left - ancho - 8, H - abierto.bottom + 4]                                // a su izquierda
+      ], puesto = false;
+      for (var i = 0; i < sitios.length && !puesto; i++) {
+        if (caben(sitios[i][0], sitios[i][1])) { left = sitios[i][0]; bottom = sitios[i][1]; puesto = true; }
       }
+      tapado = !puesto;
     }
     panel.classList.toggle('gf-tapado', tapado);
     var l = Math.round(left) + 'px', bo = Math.round(bottom) + 'px', cambia = estabaTapado !== tapado;

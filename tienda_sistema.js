@@ -3083,7 +3083,9 @@ class TiendaSistema {
        deben salirle gratis, solo de las que le piden." El tutorial pide una
        regadera, unas tijeras y 4 bolsas de semillas de zanahoria: el SERVIDOR
        regala esas 4 bolsas (server2.js, TUTORIAL_SEMILLAS_GRATIS) y cobra lo
-       demás. Aquí solo se pregunta cuántas quedan (GFServicios.tutorial) para
+       demás. Desde el 2026-11-28 regala también una regadera, unas tijeras y
+       un hacha de madera (el del paso 3); aquí no cambia nada: va por itemId.
+       Aquí solo se pregunta cuántas quedan (GFServicios.tutorial) para
        enseñarlas y para no frenar la compra con "Insufficient funds".
        `_regaloTutorial` = { itemId: bolsas que quedan } o null fuera del tutorial.
        ═══════════════════════════════════════════════════════════════════════ */

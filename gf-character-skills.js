@@ -83,6 +83,8 @@
       var data = r.datos || {};
       if (r.ok && data.ok) {
         applyStats(scene, data.stats);
+        // (2026-11-29) La poción en la boca del personaje, vista aquí y por los demás (gf-comer.js).
+        try { if (window.GFComer) window.GFComer.comi(scene, itemId, 1); } catch (e) {}
         if (scene._sincronizarInventarioConLaCadena) return scene._sincronizarInventarioConLaCadena().then(function () { return true; });
         return true;
       }

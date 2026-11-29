@@ -88,7 +88,8 @@
   }
 
   /* (2026-11-25) EL REGALO DEL TUTORIAL. Mientras dura, la tienda regala las 4 bolsas de
-     zanahoria que pide y craftear no cobra comisión. Lo decide y lo aplica el SERVIDOR
+     zanahoria que pide (y desde el 11-28 una regadera, unas tijeras y un hacha de madera)
+     y craftear no cobra comisión. Lo decide y lo aplica el SERVIDOR
      (server2.js, TUTORIAL_SEMILLAS_GRATIS); aquí solo se pregunta para enseñarlo.
        GFServicios.tutorialPosible(escena) → bool   (sin red: ¿su paso es uno del tutorial?)
        GFServicios.tutorial()               → Promise<{ activo, semillas: { itemId: n }, crafteos: n } | null>

@@ -169,7 +169,7 @@
 
   function estadoAntesDeSalir(escena) {
     return { mundo: escena.mundo, x: escena.posicionplayerx, y: escena.posicionplayery,
-             cambiando: escena._cambiandoEscena, sala: escena._salaDestino,
+             cambiando: escena._cambiandoEscena, sala: escena._salaDestino, salida: escena._salidaFijada,
              viaje: root.__gfViaje, vuelta: root.__gfLandsVuelta };
   }
 
@@ -179,6 +179,7 @@
     escena.posicionplayerx = anterior.x; escena.posicionplayery = anterior.y;
     escena._cambiandoEscena = anterior.cambiando;
     escena._salaDestino = anterior.sala;
+    escena._salidaFijada = anterior.salida;
     root.__gfViaje = anterior.viaje; root.__gfLandsVuelta = anterior.vuelta;
     log('viaje cancelado: no se pudo guardar', error || '');
     try {
@@ -188,11 +189,13 @@
     } catch (e) {}
   }
 
-  function esperarGuardado(guardado, escena, anterior, continuar) {
+  /** `cancelar(error)`, si se da, sustituye a cancelarSalida (y la llama él). */
+  function esperarGuardado(guardado, escena, anterior, continuar, cancelar) {
+    var no = cancelar || function (error) { cancelarSalida(escena, anterior, error); };
     Promise.resolve(guardado).then(function (resultado) {
-      if (resultado === false) cancelarSalida(escena, anterior);
+      if (resultado === false) no();
       else continuar();
-    }, function (error) { cancelarSalida(escena, anterior, error); });
+    }, function (error) { no(error); });
   }
 
   /**
@@ -472,9 +475,14 @@
   }
 
   /**
-   * Viaja. `destino` = { mundo, x?, y?, islaDe?, islaDeNombre? }.
+   * Viaja. `destino` = { mundo, x?, y?, islaDe?, islaDeNombre?, alCancelar? }.
    * Devuelve false si el viaje no puede ni empezar (ya se esta cambiando de
    * escena, o no hay escena viva).
+   *
+   * `alCancelar(error)` (2026-11-28): si devolvió true pero el guardado no
+   * deja salir, se llama después de dejar la escena como estaba. El ferri la
+   * usa para volver al muelle y devolver el billete; sin ella, su pantalla se
+   * quedaba en negro para siempre.
    */
   function viajar(destino) {
     var escena = escenaActual();
@@ -520,6 +528,14 @@
     if (conSitio) {
       escena.posicionplayerx = x;
       escena.posicionplayery = y;
+      // (2026-11-28) Como al salir por una puerta: el sitio de llegada no se
+      // pierde si el update de la escena pisa posicionplayerx mientras el
+      // guardado espera (el token CSRF), ni se le anuncia a la sala el del
+      // sprite (que en el ferri ya va fuera del mapa). Solo con un número de
+      // pasada: sin él, la nota valdría también para la próxima vez.
+      if (typeof escena._sceneRunId === 'number') {
+        escena._salidaFijada = { x: x, y: y, mundo: mundo, run: escena._sceneRunId };
+      }
     }
     log('viaje a', clave, islaDe ? '(isla de ' + islaDe + ')' : '',
         conSitio ? Math.round(x) + ',' + Math.round(y) : '(entrada)');
@@ -531,11 +547,16 @@
       apagarHUD(escena, true);
       escena.scene.start('LoadingScenegame');
     };
+    var alCancelar = typeof destino.alCancelar === 'function' ? destino.alCancelar : null;
+    var cancelar = function (error) {
+      cancelarSalida(escena, anterior, error);
+      if (alCancelar) { try { alCancelar(error); } catch (e) { log('alCancelar:', e); } }
+    };
     try {
       var p = escena.savegg && escena.savegg();
-      esperarGuardado(p, escena, anterior, irYa);
+      esperarGuardado(p, escena, anterior, irYa, cancelar);
     } catch (e) {
-      cancelarSalida(escena, anterior, e);
+      cancelar(e);
     }
     return true;
   }

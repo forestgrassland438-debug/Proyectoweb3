@@ -191,6 +191,41 @@
 
   function esDistancia(arma) { return !!(Object.prototype.hasOwnProperty.call(ESPADAS, arma) && ESPADAS[arma].distancia); }
 
+  /* (2026-11-29) "Si otro personaje está usando el arco y dispara una flecha
+     yo veo la flecha pero no le vi el arco." texturas() solo trae el dibujo de
+     las armas nuevas (las que llevan `src`, de gf-items-v2) que tienes TÚ: el
+     arco de otro no estaba cargado y solo salía la flecha (y con las espadas
+     nuevas, solo la estela). pedirArma trae el de ESA arma, sea de quien sea,
+     y avisa al llegar; conArma pinta en cuanto esté, si llega a tiempo. */
+  function pedirArma(scene, arma, alLlegar) {
+    var k = 'gfs_' + arma;
+    if (!scene || !scene.textures || scene.textures.exists(k)) return true;
+    if (!Object.prototype.hasOwnProperty.call(ESPADAS, arma) || !scene.load) return false;
+    var pedidas = scene.__gfEspadaPedidas || (scene.__gfEspadaPedidas = {});
+    var esperas = scene.__gfEspadaEsperas || (scene.__gfEspadaEsperas = {});
+    if (alLlegar) {
+      if (!esperas[k]) {
+        esperas[k] = [];
+        scene.load.once('filecomplete-image-' + k, function () {
+          var l = esperas[k] || []; delete esperas[k];
+          l.forEach(function (fn) { try { fn(); } catch (e) {} });
+        });
+      }
+      if (esperas[k].length < 6) esperas[k].push(alLlegar);
+    }
+    if (!pedidas[k]) { pedidas[k] = true; scene.load.image(k, iconoDe(arma)); scene.load.start(); }
+    return false;
+  }
+  function conArma(scene, arma, plazo, fn) {
+    if (pedirArma(scene, arma)) { fn(); return true; }
+    var t0 = Date.now();
+    pedirArma(scene, arma, function () {
+      if (Date.now() - t0 > plazo || !scene.sys || !scene.sys.isActive()) return;
+      fn();
+    });
+    return false;
+  }
+
   /**
    * (2026-10-21) El disparo del arco o del bastón, VISTO: el arma en la mano
    * apuntando y la flecha (o el rayo) volando `largo` px hacia `dir`. Lo usan
@@ -208,16 +243,25 @@
     var dur = Math.max(120, Math.round(largo / VEL_DISPARO * 1000));
     var k = 'gfs_' + arma;
     // En la ráfaga (varias flechas a la vez) el arco se dibuja una sola vez.
-    if (!desvio && scene.textures.exists(k)) {
+    if (!desvio) {
       /* El arma en la mano. El bastón, cogido por abajo y con el cristal
          hacia el disparo (el dibujo apunta a 45°: se compensa). El arco, cogido
          por el CENTRO, con las puntas de través y la panza hacia el disparo
-         (en el dibujo la panza mira arriba a la izquierda: 135°). */
+         (en el dibujo la panza mira arriba a la izquierda: 135°). Se queda un
+         poco más que antes (220 + 180 ms) con un leve retroceso, para que se
+         vea quién dispara y con qué. Si su dibujo aún no estaba (el arco de
+         OTRO), sale en cuanto llega mientras la flecha siga volando. */
       var esArco = def.distancia === 'flecha';
-      var mano = efecto(scene, scene.add.image(x + (esArco ? vx * 6 : 0), y + (esArco ? vy * 6 : 0), k))
-        .setOrigin(esArco ? 0.5 : 0.15, esArco ? 0.5 : 0.85).setScale(2.2).setDepth(capa)
-        .setRotation(ang + (esArco ? Math.PI * 3 / 4 : Math.PI / 4));
-      scene.tweens.add({ targets: mano, alpha: 0, delay: 160, duration: 160, onComplete: function () { if (mano.scene) mano.destroy(); } });
+      var ponerMano = function () {
+        if (!scene.sys || !scene.sys.isActive() || !scene.textures.exists(k)) return;
+        var mx = x + (esArco ? vx * 6 : 0), my = y + (esArco ? vy * 6 : 0);
+        var mano = efecto(scene, scene.add.image(mx, my, k))
+          .setOrigin(esArco ? 0.5 : 0.15, esArco ? 0.5 : 0.85).setScale(2.2).setDepth(capa)
+          .setRotation(ang + (esArco ? Math.PI * 3 / 4 : Math.PI / 4));
+        scene.tweens.add({ targets: mano, x: mx - vx * 3, y: my - vy * 3, duration: 70, yoyo: true, ease: 'Quad.easeOut' });
+        scene.tweens.add({ targets: mano, alpha: 0, delay: 220, duration: 180, onComplete: function () { if (mano.scene) mano.destroy(); } });
+      };
+      conArma(scene, arma, Math.max(120, dur - 80), ponerMano);
     }
     var bala;
     if (def.distancia === 'flecha') {
@@ -710,7 +754,10 @@
     ESPADAS: ESPADAS,
     /** (2026-10-21) ¿Es el arco o el bastón? Y su disparo visto (para los demás jugadores). */
     esDistancia: esDistancia,
-    dibujarDisparo: dibujarDisparo
+    dibujarDisparo: dibujarDisparo,
+    /** (2026-11-29) El dibujo de un arma aunque no sea tuya: conArma(escena, arma, plazoMs, fn). */
+    pedirArma: pedirArma,
+    conArma: conArma
     , mostrarDano: mostrarDano, usarPoder: function (scene, tecla) { var st = scene && scene.__gfEspada; return st ? usarPoder(st, tecla) : false; }, PODERES: PODERES
   };
 })();

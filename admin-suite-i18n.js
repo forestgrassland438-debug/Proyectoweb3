@@ -300,6 +300,8 @@ Mission history|Historial de misiones
 Automatic missions|Misiones automáticas
 Automatic missions ON|Misiones automáticas activadas
 Missions per day (1-10)|Misiones al día (1-10)
+Missions per day (always 10)|Misiones al día (siempre 10)
+Every NPC hands out 10 automatic missions a day. A day that was saved with fewer is topped up when players open the panel.|Cada NPC da 10 misiones automáticas al día. Un día que se guardó con menos se completa cuando los jugadores abren el panel.
 Weight: deliver items|Peso: entregar objetos
 Weight: hunt monsters|Peso: cazar monstruos
 Chance of an item reward (%)|Probabilidad de premio en objetos (%)

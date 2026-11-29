@@ -50,12 +50,34 @@
     GameScene: './Maps/monte.json?v=' + VERSION,
     SalvajeScene: './Maps/monte_salvaje.json?v=20261011c'
   };
+  // (2026-11-28) "El monte de GameScene lo deberían tener los nuevos mapas y
+  // los viejos": las escenas de zona (ZonasScenes, ReinosScenes) leen
+  // Maps/monte_<zona>.json (tools/generar-monte-zonas.py) y pintan las matas
+  // con la paleta de SU suelo.
+  var VERSION_ZONAS = '20261128a';
   var W = 28, H = 42;                       // cada manojo, en px del mundo
   var VARIANTES = 4;
   var PARTES = ['izq', 'cen', 'der'];
   // La paleta del césped del mapa (muestreada de la captura) más dos puntas.
+  // El dibujo usa los tonos 0-5 (de la base a la punta), el 7 (la punta de
+  // las de delante) y el 9 (el brillo).
   var PAL = ['#183420', '#22492a', '#2d6136', '#37733e', '#418546',
              '#4b974e', '#55a956', '#62b368', '#7cc46a', '#9bd47a'];
+  var PALETAS = {
+    cementerio: ['#1e2420', '#283128', '#333d31', '#3e4a3a', '#4a5743', '#56634c', '#637055', '#727d60', '#8a9070', '#a3a585'],
+    desierto:   ['#3a2a14', '#4f3a1a', '#654c22', '#7a5f2b', '#8f7334', '#a5883f', '#b99c4c', '#c9ad5c', '#dcc277', '#ecd896'],
+    tundra:     ['#1c2a2a', '#253836', '#2f4642', '#3a554f', '#47655d', '#56766c', '#68877d', '#9fb8b1', '#c3d8d3', '#eef6f5'],
+    glaciar:    ['#22323c', '#2c404c', '#37505d', '#44606e', '#53717f', '#648391', '#7896a3', '#a9c3cd', '#cfe2ea', '#f4fbfd'],
+    caverna:    ['#10201f', '#16302d', '#1d403b', '#24504a', '#2c6159', '#357268', '#3f8478', '#5fc0a8', '#7edcc4', '#b4f7e6'],
+    pradera:    ['#1c3a1c', '#26502a', '#306536', '#3b7a40', '#47904a', '#56a553', '#67b85e', '#7cca6a', '#9bdc7e', '#c3ee9c'],
+    puerto:     ['#24321f', '#2f4128', '#3b5131', '#47613a', '#557243', '#64824d', '#759257', '#88a263', '#a7bb7c', '#c9d69c'],
+    pantano:    ['#1d2412', '#283118', '#333e1e', '#3f4c24', '#4b5a2b', '#586833', '#66763c', '#768547', '#909a5c', '#aeb37a'],
+    aldor:      ['#1f3420', '#2a4629', '#355833', '#416a3c', '#4e7c45', '#5c8e4e', '#6b9f57', '#7fb062', '#9bc475', '#bfd893'],
+    colinas:    ['#2b3418', '#3a451e', '#4a5625', '#5b672c', '#6c7834', '#7e893d', '#909a47', '#a3aa53', '#bfc06a', '#dcd68a'],
+    selva:      ['#0f2a16', '#15391d', '#1c4924', '#23592c', '#2b6a34', '#357b3c', '#409046', '#50a552', '#6cc067', '#98da86'],
+    volcan:     ['#1b1715', '#26201c', '#322a24', '#3e342c', '#4a3e34', '#57483c', '#655244', '#b0562a', '#c86a2c', '#f6a440'],
+    hongos:     ['#1d1430', '#281b42', '#332354', '#3f2c66', '#4b3678', '#58418a', '#674e9c', '#7a5eb0', '#9a7fd0', '#c6a8f0']
+  };
   var CERCA_X = 40, CERCA_Y = 20;           // dónde empieza a apartarse
   var DENTRO_X = 24, DENTRO_Y = 14;         // dónde se abre
   var MARGEN_VISTA = 80;
@@ -76,7 +98,8 @@
 
   // ─────────────────────────────────────────────────────────── DIBUJO
   /** Un manojo: hojas de la base a la punta, de atrás (oscuras) a delante. */
-  function dibujarManojo(ctx, variante, parte) {
+  function dibujarManojo(ctx, variante, parte, pal) {
+    pal = pal || PAL;
     var r = azar(9100 + variante * 131 + PARTES.indexOf(parte) * 17);
     var lado = parte === 'izq' ? -1 : parte === 'der' ? 1 : 0;
     var hojas = parte === 'cen' ? 15 : 11;   // tupida: un monte, no cuatro hierbas
@@ -109,16 +132,16 @@
         else if (t < 0.86) tono = h.fondo ? 3 : 5;
         else tono = h.fondo ? 4 : 7;
         var px = Math.round(x), py = Math.round(y);
-        ctx.fillStyle = PAL[tono];
+        ctx.fillStyle = pal[tono];
         ctx.fillRect(px, py, 1, 1);
         if (ancho === 2) {
           // El canto de la derecha, en sombra (la luz viene de arriba a la izquierda).
-          ctx.fillStyle = PAL[Math.max(0, tono - 2)];
+          ctx.fillStyle = pal[Math.max(0, tono - 2)];
           ctx.fillRect(px + 1, py, 1, 1);
         }
         // Un brillo en la cara de la luz, cerca de la punta, en las de delante.
         if (!h.fondo && t > 0.6 && t < 0.92 && (h.tipx - h.bx) < 0) {
-          ctx.fillStyle = PAL[9];
+          ctx.fillStyle = pal[9];
           ctx.fillRect(px - 1 >= 0 ? px - 1 : px, py, 1, 1);
         }
       }
@@ -128,7 +151,7 @@
       var d = Math.abs(x - W / 2) / (W / 2 - 4);
       var alto2 = Math.round(5 * (1 - d * d));
       for (var y = 0; y < alto2; y++) {
-        ctx.fillStyle = PAL[y >= alto2 - 1 ? 2 : y >= alto2 - 2 ? 1 : 0];
+        ctx.fillStyle = pal[y >= alto2 - 1 ? 2 : y >= alto2 - 2 ? 1 : 0];
         ctx.fillRect(x, H - 1 - y, 1, 1);
       }
     }
@@ -152,15 +175,18 @@
     ctx.restore();
   }
 
-  function texturas(scene) {
+  /** Las texturas de una paleta: `prefijo` + parte + '_' + variante (el pueblo
+      y el salvaje, 'gfm_'; cada zona, 'gfmh_<zona>_'). */
+  function texturas(scene, prefijo, pal) {
     var ok = true;
+    prefijo = prefijo || 'gfm_';
     for (var v = 0; v < VARIANTES; v++) {
       PARTES.forEach(function (p) {
-        var k = 'gfm_' + p + '_' + v;
+        var k = prefijo + p + '_' + v;
         if (scene.textures.exists(k)) return;
         try {
           var c = scene.textures.createCanvas(k, W, H);
-          dibujarManojo(c.getContext(), v, p);
+          dibujarManojo(c.getContext(), v, p, pal);
           c.refresh();
           c.setFilter(Phaser.Textures.FilterMode.NEAREST);
         } catch (e) { ok = false; }
@@ -202,7 +228,7 @@
       var flip = (i % 2) === 1;
       var sombra = scene.add.image(x, y - 1, 'gfm_sombra').setDepth(2.5).setScale(esc).setAlpha(0.9);
       var partes = PARTES.map(function (p) {
-        return scene.add.image(x + (p === 'izq' ? -7 : p === 'der' ? 7 : 0) * esc, y, 'gfm_' + p + '_' + v)
+        return scene.add.image(x + (p === 'izq' ? -7 : p === 'der' ? 7 : 0) * esc, y, st.prefijo + p + '_' + v)
           .setOrigin(0.5, 1).setScale(esc).setFlipX(flip)
           // Ordenadas por la base, como todo lo que pisa el suelo: si el
           // jugador está DETRÁS (más arriba), la hierba le tapa las piernas.
@@ -308,9 +334,18 @@
   function montar(scene) {
     if (!scene || !scene.add || !scene.events || scene.__gfMonte) return;
     var clave = scene.sys && scene.sys.settings && scene.sys.settings.key;
-    var ruta = RUTAS[clave];
-    if (!ruta) return;                          // el pueblo y el mapa salvaje
-    var st = { scene: scene, matas: [], vivas: [], pies: [], ultimaVista: 0, viento: 0, vivo: true };
+    var ruta = RUTAS[clave], zona = null;
+    if (!ruta) {
+      // (2026-11-28) Las escenas de zona (su `cfg.zona`); la mina, la isla y
+      // las casas no tienen cfg y siguen sin monte.
+      var cfg = null;
+      try { cfg = scene.cfg; } catch (e) {}
+      zona = cfg && cfg.zona;
+      if (!zona || !PALETAS[zona]) return;
+      ruta = './Maps/monte_' + zona + '.json?v=' + VERSION_ZONAS;
+    }
+    var st = { scene: scene, matas: [], vivas: [], pies: [], ultimaVista: 0, viento: 0, vivo: true,
+               prefijo: zona ? 'gfmh_' + zona + '_' : 'gfm_', pal: zona ? PALETAS[zona] : PAL };
     scene.__gfMonte = st;
     st.onUpdate = function (time) { if (st.vivo) actualizar(st, time); };
     st.onApagar = function () { desmontar(scene); };
@@ -319,7 +354,7 @@
     cargarDatos(ruta).then(function (lista) {
       // La escena pudo apagarse mientras llegaba el JSON.
       if (!st.vivo || scene.__gfMonte !== st || !lista.length) return;
-      if (!texturas(scene)) { log('sin texturas'); return; }
+      if (!texturas(scene, st.prefijo, st.pal)) { log('sin texturas'); return; }
       crearMatas(st, lista);
       scene.events.on('update', st.onUpdate);
     });

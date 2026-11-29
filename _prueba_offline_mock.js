@@ -385,12 +385,28 @@
        ?precios=0 = servidor viejo (404). El trigo (Semillax2) va en BRONCE para
        probar un objeto con precio en bronce. */
     // (2026-11-02) Las misiones diarias, para probar el panel (cerrar a medias, HUD, tirón).
+    // (2026-11-28) Diez, como las automáticas de server2.js (GF_MISIONES_DIARIAS).
     var mMision = /^\/api\/missions\/daily\/(granjero|guardian)\/\d{4}-\d{2}-\d{2}$/.exec(ruta);
     if (mMision) {
       estado.misiones = estado.misiones || { hechas: [] };
-      return { success: true, npcId: mMision[1], resetInfo: { hoursUntilReset: 9 },
-        missions: [{ missionId: 'm1', itemId: 'zanahoria_buena', requiredAmount: 1, expReward: 40, silverReward: 5, tipo: 'entregar',
-                     texts: { 'en-US': { title: 'Carrots for the soup', description: 'Bring me a carrot.' } } }],
+      var listaM = [
+        ['entregar', 'zanahoria_buena', 1, 'Bring 1 Carrots', 'Bring me a carrot.'],
+        ['cazar', 'lobo_salvaje', 3, 'Defeat 3 Shadow Wolves', 'Monsters keep scaring the animals at night. Clear them out and come back to Joe.'],
+        ['entregar', 'madera_pinos', 8, 'Bring 8 Pine Wood', 'The barn is running low. Joe will pay well for a full delivery.'],
+        ['entregar', 'tomate_buena', 5, 'Bring 5 Tomatoes', 'Market day is coming and Joe is short on stock. Help him out!'],
+        ['cazar', 'arana_salvaje', 4, 'Defeat 4 Thorn Spiders', 'Something has been raiding the crops. Hunt them down for Joe.'],
+        ['entregar', 'mineral_piedra', 6, 'Bring 6 Stone', 'Farmer Joe needs supplies for the farm. Bring them before the day ends.'],
+        ['entregar', 'trigo_buena', 7, 'Bring 7 Wheat', 'The barn is running low. Joe will pay well for a full delivery.'],
+        ['cazar', '*', 8, 'Defeat 8 monsters', 'Joe wants the roads safe for the farmers. Thin out the beasts.'],
+        ['entregar', 'calabaza_buena', 3, 'Bring 3 Pumpkins', 'Market day is coming and Joe is short on stock. Help him out!'],
+        ['cazar', 'golem_salvaje', 2, 'Defeat 2 Stone Golems', 'Monsters keep scaring the animals at night. Clear them out and come back to Joe.']
+      ].map(function (m, i) {
+        var o = { missionId: 'auto' + (i + 1) + '_prueba_0', tipo: m[0], requiredAmount: m[2], expReward: 40 + i * 10, silverReward: 10 + i * 5,
+                  bronzeReward: 200 + i * 70, texts: { 'en-US': { title: m[3], description: m[4] } } };
+        if (m[0] === 'cazar') { o.monstruo = m[1]; o.itemId = 'caza_' + (m[1] === '*' ? 'todos' : m[1]); } else o.itemId = m[1];
+        return o;
+      });
+      return { success: true, npcId: mMision[1], resetInfo: { hoursUntilReset: 9 }, missions: listaM,
         userProgress: { completedCount: estado.misiones.hechas.length, completedMissions: estado.misiones.hechas.map(function (id) { return { missionId: id }; }) } };
     }
     if (ruta === '/api/missions/daily/complete' && metodo === 'POST') {
@@ -405,12 +421,17 @@
     }
     // (2026-11-25) El regalo del tutorial, con la regla de server2.js (TUTORIAL_SEMILLAS_GRATIS):
     // 4 bolsas de zanahoria y 10 piezas de crafteo sin comisión mientras el paso sea 0..7, 20 o 21.
+    // (2026-11-28) Y una regadera, unas tijeras y un hacha de madera.
     if (ruta === '/api/tutorial/gratis') {
       var pasoT = Number(TUTORIAL), activoT = Number.isInteger(pasoT) && pasoT >= 0 && pasoT <= 21 && !(pasoT >= 8 && pasoT < 20);
-      var usadasT = (estado.comprasNpc || []).filter(function (c) { return c.op === 'compra' && c.itemId === 'Semillax'; })
-        .reduce(function (s, c) { return s + (Number(c.cantidad) || 0); }, 0);
+      var regaloT = { Semillax: 4, Regaderax: 1, Tijerasx: 1, hacha_de_madera: 1 }, quedanT = {};
+      Object.keys(regaloT).forEach(function (id) {
+        var usadas = (estado.comprasNpc || []).filter(function (c) { return c.op === 'compra' && c.itemId === id; })
+          .reduce(function (s, c) { return s + (Number(c.cantidad) || 0); }, 0);
+        quedanT[id] = activoT ? Math.max(0, regaloT[id] - usadas) : 0;
+      });
       var hechosT = (estado.recetasPedidas || []).reduce(function (s, c) { return s + (Number(c.quantity) || 0); }, 0);
-      return { ok: true, activo: activoT, semillas: { Semillax: activoT ? Math.max(0, 4 - usadasT) : 0 }, crafteos: activoT ? Math.max(0, 10 - hechosT) : 0 };
+      return { ok: true, activo: activoT, semillas: quedanT, crafteos: activoT ? Math.max(0, 10 - hechosT) : 0 };
     }
     // (2026-11-25) El hambre y la sed, con la regla de server2.js (gfMetabolismo): cada minuto
     // jugado la comida baja 2 o 3 y el agua 1 o 2; más de 3 minutos sin leer = no estaba.
@@ -440,6 +461,15 @@
     if (ruta === '/api/craft/execute' && metodo === 'POST') {
       var bC = cuerpo(init), catC = window.GFPlantCatalog, recC = (catC.recipes || []).find(function (r) { return r.id === bC.recipeId; });
       estado.recetasPedidas = (estado.recetasPedidas || []).concat([bC]);
+      // (2026-11-29) Comer o beber (consume_<objeto>), como el crafteo autoritativo: sube la barra y no acuña nada.
+      var conC = /^consume_/.test(String(bC.recipeId)) && (catC.consumables || []).find(function (r) { return r.id === bC.recipeId; });
+      if (conC) {
+        var statC = conC.consume && conC.consume.stat || 'comida', qC = Math.max(1, Number(bC.quantity) || 1);
+        estado.stats[statC] = Math.min(100, (Number(estado.stats[statC]) || 0) + (Number(conC.consume && conC.consume.gain) || 1) * qC);
+        estado.comidas = (estado.comidas || []).concat([{ recipeId: conC.id, quantity: qC }]);
+        return { ok: true, status: 'completed', recipeId: conC.id, quantity: qC, itemId: null, resultQuantity: 0, fee: 0,
+                 sourceInvoices: [], rewards: [], stats: estado.stats };
+      }
       if (!recC) return { __status: 400, error: 'craft_invalid_request' };
       estado.factura = (estado.factura || 50000) + 1;
       return { ok: true, status: 'completed', recipeId: recC.id, quantity: bC.quantity, itemId: recC.itemId, resultQuantity: recC.quantity * bC.quantity, fee: 100,
@@ -683,7 +713,7 @@
       b = cuerpo(init);
       estado.suelo = estado.suelo || {};
       var mt = { id: 's' + Date.now().toString(36), itemId: b.itemId, cantidad: Math.max(1, Number(b.cantidad) || 1),
-                 x: Math.round(b.x), y: Math.round(b.y), deNombre: 'Tester', caducaEn: Date.now() + 600000 };
+                 x: Math.round(b.x), y: Math.round(b.y), deNombre: 'Tester', caducaEn: Date.now() + 300000 };   // SUELO_CADUCA_MS: 5 min
       estado.soltados = (estado.soltados || []).concat([b]);
       var gastadoS = { itemId: b.itemId, invoiceId: b.invoiceId, manualId: 'x', cantidadRestante: 0 };
       // (2026-10-19) Con ticket, como el servidor nuevo: contesta ya y la
@@ -1183,6 +1213,8 @@
       return;
     }
     if (evento === 'combate:tajo') redEnviar({ t: evento, id: self.id, sala: self._sala, d: datos });
+    // (2026-11-29) Lo que come uno, a los demás de la sala (como el servidor, sin la lista de comibles).
+    if (evento === 'jugador:come') redEnviar({ t: evento, id: self.id, sala: self._sala, d: datos });
   }
   if (canalRed) {
     canalRed.onmessage = function (ev) {
@@ -1226,6 +1258,7 @@
       if (m.t === 'mobs:estado' || m.t === 'mobs:evento') { if (m.id === redSala.host) s._fire(m.t, Object.assign({}, m.d, { de: m.id })); return; }
       if (m.t === 'mobs:golpe') { if (redSala.host === s.id) s._fire('mobs:golpe', Object.assign({}, m.d, { de: m.id })); return; }
       if (m.t === 'combate:tajo') s._fire('combate:tajo', Object.assign({}, m.d, { id: m.id }));
+      if (m.t === 'jugador:come') s._fire('jugador:come', { id: m.id, item: m.d && m.d.item, n: m.d && m.d.n });
       // El bote de otra pestaña (2026-10-21): se apunta aquí también y se avisa.
       if (/^bote:/.test(m.t) && m.d && m.d.id) {
         var iR = estado.botesPuestos.findIndex(function (x) { return x.id === m.d.id; });

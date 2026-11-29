@@ -1262,7 +1262,9 @@
       st.ultimaMirada = ahora;
       var antes = st.puede;
       var tiene = tieneCana(scene);
-      st.puede = !!(tiene && st.agua && !scene._cambiandoEscena && enLaOrilla(st.agua, p.x, p.y + 40));
+      // (2026-11-28) Ni desde la cubierta del ferri: va sin mandos y se sale del mapa.
+      var enFerri = !!(window.GFFerri && typeof window.GFFerri.aBordo === 'function' && window.GFFerri.aBordo(scene));
+      st.puede = !!(tiene && st.agua && !scene._cambiandoEscena && !enFerri && enLaOrilla(st.agua, p.x, p.y + 40));
       if (antes !== st.puede) pintarBoton(st);
     }
     if (st.fase === 'cargando') {
