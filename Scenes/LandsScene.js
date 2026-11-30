@@ -824,6 +824,20 @@ class LandsScene extends GameScene {
     this._hayColisionEsperando = false;    // un objeto puesto bajo los pies
     this._cofreAbierto = null;             // { reg, datos, ocupado }
     this._ultimoRecuentoBarra = 0;
+    // (2026-11-29) EN EQUIPO (ver "CONSTRUIR Y SEMBRAR EN LA ISLA DE UN
+    // COMPAÑERO"). Todo se rearma aquí: Phaser reutiliza la instancia, y un
+    // `_refrescoIsla` de la visita anterior (su delayedCall ya no existe)
+    // bloquearía para siempre los refrescos de esta.
+    this._ajenos = new Map();              // 'gx,gy' -> { deNombre, crop }: lo sembrado por OTRO
+    this._coop = false;                    // de visita con un grupo de pago: se construye y se siembra
+    this._prefijoParcela = null;           // 'cisla_<huella>_': mis parcelas en la isla del otro
+    this._huertoVisitaArrancado = false;
+    this._barraCoopMontada = false;
+    this._refrescoIsla = null;
+    this._refrescoConstrucciones = false;
+    this._cargandoVisita = false;
+    this._visitaOtraVez = false;
+    this._visitaLeidaEn = 0;
 
     if (this._islaDe) { this._montarVisita(); return; }
 
@@ -831,6 +845,17 @@ class LandsScene extends GameScene {
     this._montarEntradaConstruccion();
     this._montarBarraConstruccion();
     this._cargarConstrucciones();
+    // Lo que siembran aquí los compañeros: en cuanto pasa (isla:cultivos) y,
+    // de respaldo, cada 30 s mientras haya algo suyo o un grupo de pago.
+    this._engancharAvisosIsla();
+    this._relojCompartidos = this.time.addEvent({
+      delay: 30000, loop: true, callback: () => {
+        const G = window.GFGremios;
+        if ((this._ajenos && this._ajenos.size) || (G && typeof G.esDePago === 'function' && G.esDePago())) {
+          this._recargarCompartidos();
+        }
+      }
+    });
   }
 
   _desmontarConstruccion() {
@@ -839,6 +864,13 @@ class LandsScene extends GameScene {
       try { this._relojVisita.remove(false); } catch (e) {}
       this._relojVisita = null;
     }
+    for (const k of ['_relojCompartidos', '_refrescoIsla']) {
+      if (this[k]) { try { this[k].remove(false); } catch (e) {} this[k] = null; }
+    }
+    if (this._avisosIslaFuera) { try { this._avisosIslaFuera(); } catch (e) {} }
+    if (this._ajenos) this._ajenos.clear();
+    this._coop = false;
+    this._prefijoParcela = null;
     this._mostrarCartelVisita(false);
     try {
       if (this.input) {
@@ -905,6 +937,8 @@ class LandsScene extends GameScene {
     if (Number(d.maximo) > 0) this._maxConstrucciones = Number(d.maximo);
     this._construccionHabilitada = !!(d.tablas && d.tablas.parcelas && d.tablas.cons_parcelas);
     for (const c of (d.construcciones || [])) this._agregarConstruccion(c, false);
+    // (2026-11-29) Lo que han sembrado aquí los compañeros de un grupo de pago.
+    this._ponerAjenos(this._ajenosDeCompartidos(d.cultivosCompartidos));
     console.log('🏗️ construcciones en la isla:', this._construcciones.size);
     this._pintarBarraConstruccion();
     // Las parcelas recien creadas piden su estado al huerto (los datos que
@@ -960,7 +994,7 @@ class LandsScene extends GameScene {
     // La parcela ES el cuadro de tierra del huerto: no lleva nada alrededor.
     const reg = {
       tipo: c.tipo, gx, gy, ancho, alto, invoiceId: c.invoiceId || null,
-      plotId: 'isla_' + gx + '_' + gy, cx, cy, w, h, tierra: null, texto: null
+      plotId: this._plotIdDe(gx, gy), cx, cy, w, h, tierra: null, texto: null
     };
     this._construcciones.set(clave, reg);
     if (c.tipo === 'parcela') this._crearTierraDeParcela(reg);
@@ -997,14 +1031,15 @@ class LandsScene extends GameScene {
 
     tierra.on('pointerover', () => {
       if (this._modoConstruir) return;
-      if (this.cropData && this.cropData.get(reg.plotId)) texto.setVisible(true);
+      if ((this.cropData && this.cropData.get(reg.plotId)) ||
+          (this._ajenos && this._ajenos.has(reg.gx + ',' + reg.gy))) texto.setVisible(true);
     });
     tierra.on('pointerout', () => { texto.setVisible(false); });
     tierra.on('pointerdown', (pointer) => {
       // Construyendo, el clic lo lleva la escena (colocar / quitar).
       if (this._modoConstruir) return;
-      // De visita, las parcelas son del dueño: se miran, no se tocan.
-      if (this._islaDe) return;
+      // De visita, y con lo sembrado por otro, decide handlePlotClick (abajo):
+      // de solo mirar, salvo mis parcelas en la isla de un compañero.
       if (this.plotImages && this.plotImages.get(reg.plotId) === tierra &&
           typeof this.handlePlotClick === 'function') {
         this.handlePlotClick(reg.plotId, pointer);
@@ -1035,6 +1070,8 @@ class LandsScene extends GameScene {
   initPlots() {
     if (!this._construcciones) return;
     for (const reg of this._construcciones.values()) this._registrarParcelaEnHuerto(reg);
+    // initCropSystem() acaba de vaciar cropData: lo de los demás, otra vez encima.
+    this._repintarAjenos();
   }
 
   /** Arranca el huerto heredado cuando hay socket. Sin socket no rompe nada. */
@@ -1621,7 +1658,8 @@ class LandsScene extends GameScene {
     const sel = this.STATE.selectedItem;
     const id = sel && sel.id;
     const colocable = !!(id && COLOCABLE[id]);
-    const quiere = colocable ? 'colocar' : (id === ID_PALA ? 'quitar' : null);
+    // En la isla de un compañero no se recoge nada: la pala no arma el modo.
+    const quiere = colocable ? 'colocar' : (id === ID_PALA && !this._islaDe ? 'quitar' : null);
     if (quiere && (this._modoConstruir !== quiere || (colocable && this._tipoColocar !== id))) {
       this._entrarModoConstruir(quiere, 'inventario', colocable ? id : null);
     } else if (!quiere && this._modoConstruir && this._origenModo === 'inventario') {
@@ -1725,6 +1763,11 @@ class LandsScene extends GameScene {
   async _intentarColocar(gx, gy) {
     const tipo = this._tipoColocar || 'parcela';
     const def = this._defConstruccion(tipo);
+    // En la isla de otro: solo con un grupo de pago, y sin cofres (son del dueño).
+    if (this._islaDe) {
+      if (!this._coop) { this._avisoConstruccion("Only members of a paid group can build on a teammate's island.", 'warning'); return; }
+      if (this._esSoloDelDueno(tipo)) { this._avisoConstruccion('Only the island owner can place chests.', 'warning'); return; }
+    }
     const motivo = this._motivoNoSePuede(gx, gy, def);
     if (motivo) { this._avisoConstruccion(motivo, 'warning'); return; }
     // Las tablas de la parcela las crea el administrador; el bote y los
@@ -1738,7 +1781,8 @@ class LandsScene extends GameScene {
       return;
     }
     if (this._construcciones.size + this._colocandoEn.size >= this._maxConstrucciones) {
-      this._avisoConstruccion('You reached the limit of ' + this._maxConstrucciones + ' things built.', 'warning');
+      this._avisoConstruccion((this._islaDe ? 'This island reached its limit of ' : 'You reached the limit of ') +
+                              this._maxConstrucciones + ' things built.', 'warning');
       return;
     }
     if (window.GFMuerte && typeof window.GFMuerte.bloquear === 'function' &&
@@ -1762,7 +1806,10 @@ class LandsScene extends GameScene {
 
     let r;
     try {
-      r = await this._apiConstruccion('POST', '/api/lands/colocar', { tipo, gx, gy });
+      // `dueno`: el servidor lo construye en la isla del compañero con MI objeto.
+      const cuerpo = { tipo, gx, gy };
+      if (this._islaDe) cuerpo.dueno = this._islaDe;
+      r = await this._apiConstruccion('POST', '/api/lands/colocar', cuerpo);
     } finally {
       try { sombra.destroy(); } catch (e) {}
       try { rotulo.destroy(); } catch (e) {}
@@ -1781,6 +1828,8 @@ class LandsScene extends GameScene {
     this._avisoConstruccion(this._mensajeErrorConstruccion(r), 'error');
     if (d.error === 'ocupado' || d.recargar) this._recargarConstrucciones();
     if (d.error === 'tablas_sin_crear') { this._construccionHabilitada = false; this._pintarBarraConstruccion(); }
+    // Ya no hay grupo de pago con el dueño: la barra se va (la visita lo confirma al releer).
+    if (d.error === 'no_es_companero' && this._islaDe) { this._coop = false; this._apagarConstruccionCoop(); this._cargarVisita(); }
   }
 
   _mensajeErrorConstruccion(r) {
@@ -1788,9 +1837,14 @@ class LandsScene extends GameScene {
     switch (d.error) {
       case 'ocupado':          return 'Something is already built there.';
       case 'no_tienes':        return d.message || this._mensajeNoTienes(d.itemId || 'parcela');
-      case 'fuera_de_la_isla': return 'That spot is outside the island.';
+      // El mismo código sale de dos sitios: fuera del mapa (sin texto) y "ve a su isla" (con texto).
+      case 'fuera_de_la_isla': return d.message || 'That spot is outside the island.';
+      case 'no_es_companero':  return d.message || "Only members of a paid group can build on each other's islands.";
+      case 'solo_el_dueno':    return d.message || 'Only the island owner can place chests.';
+      case 'isla_sin_vip':     return d.message || 'That island is closed (its owner has no VIP).';
       case 'tablas_sin_crear': return 'Construction is not enabled yet.';
-      case 'maximo_alcanzado': return 'You reached the limit of ' + (d.maximo || this._maxConstrucciones) + ' plots.';
+      case 'maximo_alcanzado': return (this._islaDe ? 'This island reached its limit of ' : 'You reached the limit of ') +
+                                      (d.maximo || this._maxConstrucciones) + ' things built.';
       case 'tiene_cultivo':    return 'Harvest or clear the crop before picking up this plot.';
       case 'fantasma':         return 'You are a ghost — revive first.';
       case 'no_existe':        return 'That plot is no longer there.';
@@ -1804,9 +1858,11 @@ class LandsScene extends GameScene {
 
   /** Vuelve a pedir lo construido (tras un "ocupado" que no se veia). */
   async _recargarConstrucciones() {
+    // De visita, lo construido es del dueño: se relee la visita entera.
+    if (this._islaDe) return this._cargarVisita();
     const runId = this._sceneRunId;
     const r = await this._apiConstruccion('GET', '/api/lands/construcciones');
-    if (!this._construccionViva || this._sceneRunId !== runId || !r.ok) return;
+    if (!this._construccionViva || this._sceneRunId !== runId || this._islaDe || !r.ok) return;
     const vistas = new Set();
     for (const c of ((r.datos && r.datos.construcciones) || [])) {
       vistas.add(c.gx + ',' + c.gy);
@@ -1815,6 +1871,8 @@ class LandsScene extends GameScene {
     for (const [clave, reg] of [...this._construcciones.entries()]) {
       if (!vistas.has(clave)) { this._destruirVisualConstruccion(reg); this._construcciones.delete(clave); }
     }
+    this._ponerAjenos(this._ajenosDeCompartidos(r.datos && r.datos.cultivosCompartidos));
+    this._pintarBarraConstruccion();
     if (this.plotImages && typeof this.loadUserCrops === 'function') { try { this.loadUserCrops(); } catch (e) {} }
   }
 
@@ -1889,6 +1947,11 @@ class LandsScene extends GameScene {
       }
       if (this.cropData && this.cropData.get(reg.plotId)) {
         this._avisoConstruccion('Harvest or clear the crop before picking up this plot.', 'warning');
+        return;
+      }
+      // Lo de un compañero tampoco: se perdería su cosecha (el servidor lo vuelve a mirar).
+      if (this._ajenos && this._ajenos.has(reg.gx + ',' + reg.gy)) {
+        this._avisoConstruccion('A teammate has a crop growing here. Wait until it is harvested.', 'warning');
         return;
       }
     }
@@ -2037,6 +2100,7 @@ class LandsScene extends GameScene {
     });
     this._bindDomClick(document.getElementById('lc-quitar'), 'lcQuitar', (e) => {
       if (e) e.stopPropagation();
+      if (this._islaDe) return;              // en la isla de un compañero no se recoge
       if (this._modoConstruir === 'quitar') { this._salirModoConstruir(true); return; }
       if (this._contarPalasEnInventario() <= 0) { this._avisoConstruccion(MSG_SIN_PALA, 'warning'); return; }
       if (!this._construcciones.size) { this._avisoConstruccion('There is nothing built yet.', 'info'); return; }
@@ -2112,22 +2176,36 @@ class LandsScene extends GameScene {
     if (!tipos || !quitar || !ayuda) return;
     this._pintarRecuentoBarra();
     const deshabilitada = this._construccionHabilitada === false;
+    // (2026-11-29) En la isla de un compañero: sin cofres (son del dueño) y sin pala.
+    const ajena = !!this._islaDe;
     tipos.querySelectorAll('.lc-tipo').forEach((b) => {
       const activo = this._modoConstruir === 'colocar' && this._tipoColocar === b.dataset.tipo;
       b.classList.toggle('activo', activo);
       b.setAttribute('aria-pressed', activo ? 'true' : 'false');
       // Solo la parcela depende de las tablas del administrador.
-      b.disabled = b.dataset.tipo === 'parcela' && deshabilitada;
+      const delDueno = ajena && this._esSoloDelDueno(b.dataset.tipo);
+      b.disabled = (b.dataset.tipo === 'parcela' && deshabilitada) || delDueno;
+      const titulo = delDueno ? 'Only the island owner can place chests'
+        : 'Place a ' + ((COLOCABLE[b.dataset.tipo] || {}).nombre || b.dataset.tipo);
+      if (b.title !== titulo) b.title = titulo;
     });
+    // style.display y no `hidden`: el CSS de .lc-accion le pone display:flex y gana al atributo.
+    const verPala = ajena ? 'none' : '';
+    if (quitar.style.display !== verPala) quitar.style.display = verPala;
     quitar.classList.toggle('activo', this._modoConstruir === 'quitar');
     quitar.setAttribute('aria-pressed', this._modoConstruir === 'quitar' ? 'true' : 'false');
     quitar.disabled = false;
+    const boton = document.getElementById('lc-toggle');
+    const rotulo = ajena ? "Build on your teammate's island" : 'Build on your island';
+    if (boton && boton.title !== rotulo) boton.title = rotulo;
+    const construidas = (this._construcciones ? this._construcciones.size : 0) + ' / ' + this._maxConstrucciones + ' built';
     let texto;
     if (this._modoConstruir === 'colocar') texto = (COLOCABLE[this._tipoColocar] || COLOCABLE.parcela).nombre + ' · Esc or ✖ to stop.';
     else if (this._modoConstruir === 'quitar') texto = 'Plots with a crop and chests with things inside can’t be dug up.';
     else if (COLOCABLES.every((t) => this._contarEnBolsa(t) <= 0)) texto = 'Buy plots, scarecrows, chests and trash cans in the shop → Construction.';
+    else if (ajena) texto = 'Teammate island · ' + construidas + '. What you build here stays on this island.';
     else if (this._contarPalasEnInventario() <= 0) texto = 'A Construction Shovel digs things up.';
-    else texto = (this._construcciones ? this._construcciones.size : 0) + ' / ' + this._maxConstrucciones + ' built';
+    else texto = construidas;
     if (ayuda.textContent !== texto) ayuda.textContent = texto;
   }
 
@@ -2158,7 +2236,7 @@ class LandsScene extends GameScene {
     if (!this.keys) return;
     if (!this.player || !this.player.scene) return;
 
-    if (this._construcciones && !this._islaDe) this._vigilarSeleccionConstruccion();
+    if (this._construcciones && (!this._islaDe || this._coop)) this._vigilarSeleccionConstruccion();
     if (this._construcciones) this._vigilarObjetosDeIsla();
 
     this._asegurarIndiceColisiones();
@@ -2272,15 +2350,34 @@ class LandsScene extends GameScene {
     this.cropData = new Map();
     this._mostrarCartelVisita(true);
     this._cargarVisita();
+    // Se relee cada 30 s (20 s en equipo, que aquí se construye); además, en
+    // cuanto el servidor avisa de un cambio en la isla (_engancharAvisosIsla).
     this._relojVisita = this.time.addEvent({
-      delay: 30000, loop: true, callback: () => this._cargarVisita()
+      delay: 10000, loop: true, callback: () => {
+        if (Date.now() - (this._visitaLeidaEn || 0) >= (this._coop ? 20000 : 30000)) this._cargarVisita();
+      }
     });
+    this._engancharAvisosIsla();
   }
 
+  /** Una lectura a la vez: si llega otra petición a medias, se repite al acabar. */
   async _cargarVisita() {
+    if (this._cargandoVisita) { this._visitaOtraVez = true; return; }
+    this._cargandoVisita = true;
+    const runId = this._sceneRunId;
+    try { await this._leerVisita(); }
+    finally { if (this._sceneRunId === runId) this._cargandoVisita = false; }
+    if (this._visitaOtraVez && this._construccionViva && this._sceneRunId === runId) {
+      this._visitaOtraVez = false;
+      this._cargarVisita();
+    }
+  }
+
+  async _leerVisita() {
     const runId = this._sceneRunId;
     const de = this._islaDe;
     if (!de) return;
+    this._visitaLeidaEn = Date.now();
     const r = await this._apiConstruccion('GET', '/api/lands/visita?de=' + encodeURIComponent(de));
     if (!this._construccionViva || this._sceneRunId !== runId || this._islaDe !== de) return;
     if (!r.ok) {
@@ -2297,7 +2394,6 @@ class LandsScene extends GameScene {
     const d = r.datos || {};
     if (d.dueno && d.dueno.username) {
       this._islaDeNombre = String(d.dueno.username);
-      this._mostrarCartelVisita(true);
     }
     if (d.tipos && typeof d.tipos === 'object') {
       for (const k of Object.keys(d.tipos)) {
@@ -2307,6 +2403,15 @@ class LandsScene extends GameScene {
         }
       }
     }
+
+    // (2026-11-29) EN EQUIPO. Con un grupo de pago con el dueño (`coop`) aquí
+    // se construye y se siembra. Mis parcelas en esta isla llevan el prefijo
+    // que da el servidor (cisla_<huella>_), también si ya no hay grupo pero
+    // me queda algo sembrado: regarlo y cosecharlo siguen siendo cosa mía.
+    const prefijo = (typeof d.prefijoParcela === 'string' && /^cisla_[0-9a-f]{12}_$/.test(d.prefijoParcela))
+      ? d.prefijoParcela : null;
+    if (prefijo !== this._prefijoParcela) { this._prefijoParcela = prefijo; this._rekeyParcelas(); }
+    this._coop = !!d.coop && !!prefijo;
 
     // Lo nuevo, dentro (con su pequeña animacion despues de la primera vez);
     // lo que el dueño ya ha recogido, fuera.
@@ -2321,23 +2426,271 @@ class LandsScene extends GameScene {
       this._construcciones.delete(clave);
     }
 
-    this.cropData.clear();
-    for (const c of (d.cultivos || [])) {
-      if (c && typeof c.plotId === 'string') this.cropData.set(c.plotId, c);
+    // Mi huerto, el heredado, sobre mis parcelas de aquí (pide MIS cultivos y
+    // solo pinta los que tienen imagen: los de esta isla).
+    if (prefijo && !this._huertoVisitaArrancado) {
+      this._huertoVisitaArrancado = true;
+      this._iniciarHuertoDeLaIsla();
     }
-    for (const reg of this._construcciones.values()) {
-      const cultivo = this.cropData.get(reg.plotId);
-      if (cultivo && typeof this.updatePlotVisual === 'function') {
-        try { this.updatePlotVisual(reg.plotId, cultivo); } catch (e) {}
-      } else if (reg.tierra) {
-        reg.tierra.setTexture('tierra_seca');
-        reg.tierra.setDisplaySize(reg.w, reg.h);
-        if (reg.texto) reg.texto.setText('');
+
+    // Lo sembrado: lo del dueño y lo de los demás compañeros, de solo mirar.
+    const nombreDueno = String(this._islaDeNombre || de).slice(0, 20);
+    const ajenos = [];
+    for (const c of (d.cultivos || [])) {
+      const m = c && typeof c.plotId === 'string' ? /^isla_(\d{1,3})_(\d{1,3})$/.exec(c.plotId) : null;
+      if (m) ajenos.push({ gx: Number(m[1]), gy: Number(m[2]), deNombre: nombreDueno, crop: c });
+    }
+    const mios = [];
+    for (const c of (d.cultivosCompartidos || [])) {
+      if (!c || !Number.isInteger(c.gx) || !Number.isInteger(c.gy)) continue;
+      if (c.mio) mios.push(c);
+      else ajenos.push({ gx: c.gx, gy: c.gy, deNombre: String(c.deNombre || 'a teammate').slice(0, 20), crop: c });
+    }
+    this._ponerAjenos(ajenos);
+    // Lo mío, si mi huerto aún no lo tiene (lo trae él en cuanto contesta).
+    if (prefijo && typeof this.updatePlotVisual === 'function') {
+      for (const c of mios) {
+        const id = this._plotIdDe(c.gx, c.gy);
+        if (!this.cropData || this.cropData.get(id) || !this.plotImages || !this.plotImages.get(id)) continue;
+        try { this.updatePlotVisual(id, Object.assign({}, c, { plotId: id, cropConfig: this._configDeCultivo(c) })); } catch (e) {}
       }
     }
+
+    if (this._coop) this._montarConstruccionCoop(d);
+    else this._apagarConstruccionCoop();
+    this._mostrarCartelVisita(true);
     this._visitaPintada = true;
     console.log('🏝️ de visita en la isla de', de, '·', this._construcciones.size,
-                'construcciones ·', this.cropData.size, 'cultivos');
+                'construcciones ·', this._ajenos.size, 'cultivos de otros ·', mios.length, 'míos',
+                this._coop ? '· en equipo' : '');
+  }
+
+  // =========================================================================
+  // EN EQUIPO: CONSTRUIR Y SEMBRAR EN LA ISLA DE UN COMPAÑERO     (2026-11-29)
+  // =========================================================================
+  //
+  // "las pagos ... pueden construir juntos en cualquier lands o sembrar o
+  // compartir siembra". Con un grupo de PAGO, en la isla de un compañero:
+  //
+  //   . se construye con lo de MI bolsa (POST /api/lands/colocar con `dueno`):
+  //     queda en su isla, a su nombre. Ni cofres (guardan lo del dueño) ni
+  //     pala (recoger es cosa del dueño); el servidor lo vuelve a mirar todo.
+  //   . se siembra en sus parcelas con MIS semillas: el cultivo es MÍO (lo
+  //     riego y lo cosecho yo) y su plotId es `cisla_<huella de su isla>_x_y`
+  //     — el `isla_x_y` es el del dueño, y los dos no pueden chocar. Una casilla
+  //     física tiene un solo cultivo de quien sea (el servidor la cierra).
+  //   . lo sembrado por OTRO (el dueño, u otro compañero) se ve con su nombre y
+  //     no se toca: `_ajenos`, fuera de cropData para que el huerto heredado
+  //     no lo pueda regar ni cosechar.
+  //
+  // El dueño, en su isla, ve lo de sus compañeros igual (cultivosCompartidos)
+  // y no puede recoger una parcela con algo suyo encima.
+
+  /** El plotId de MI cultivo en la casilla gx,gy de esta isla. */
+  _plotIdDe(gx, gy) {
+    return (this._islaDe && this._prefijoParcela)
+      ? this._prefijoParcela + gx + '_' + gy
+      : 'isla_' + gx + '_' + gy;
+  }
+
+  /** Cambió el prefijo (entré o salí de un grupo): cada parcela, a su id nuevo. */
+  _rekeyParcelas() {
+    if (!this._construcciones) return;
+    for (const reg of this._construcciones.values()) {
+      const nuevo = this._plotIdDe(reg.gx, reg.gy);
+      if (reg.plotId === nuevo) continue;
+      if (this.plotImages && this.plotImages.get(reg.plotId) === reg.tierra) this.plotImages.delete(reg.plotId);
+      if (this.plotTexts && this.plotTexts.get(reg.plotId) === reg.texto) this.plotTexts.delete(reg.plotId);
+      if (this.cropData) this.cropData.delete(reg.plotId);
+      reg.plotId = nuevo;
+      if (reg.tierra) this._registrarParcelaEnHuerto(reg);
+    }
+  }
+
+  /** Lo que solo pone el dueño: lo que guarda cosas (los cofres). */
+  _esSoloDelDueno(tipo) {
+    const def = this._defConstruccion(tipo);
+    return !!(def && def.capacidad);
+  }
+
+  _configDeCultivo(c) {
+    const t = c && c.cropType;
+    return (c && c.cropConfig) || (this.cropTypes && this.cropTypes[t]) ||
+      (window.GFPlantCatalog && window.GFPlantCatalog.crops && window.GFPlantCatalog.crops[t]) ||
+      { images: {} };
+  }
+
+  /** Lo de los compañeros en MI isla (sus casillas físicas vienen como isla_x_y). */
+  _ajenosDeCompartidos(lista) {
+    const out = [];
+    for (const c of (lista || [])) {
+      if (!c || c.mio || !Number.isInteger(c.gx) || !Number.isInteger(c.gy)) continue;
+      out.push({ gx: c.gx, gy: c.gy, deNombre: String(c.deNombre || 'a teammate').slice(0, 20), crop: c });
+    }
+    return out;
+  }
+
+  /** Lo sembrado por otros: se pinta lo nuevo y se libera lo que ya cosecharon. */
+  _ponerAjenos(lista) {
+    const antes = this._ajenos || new Map();
+    const ahora = new Map();
+    for (const a of (lista || [])) {
+      if (a && a.crop && Number.isInteger(a.gx) && Number.isInteger(a.gy)) ahora.set(a.gx + ',' + a.gy, a);
+    }
+    this._ajenos = ahora;
+    if (!this._construcciones) return;
+    for (const reg of this._construcciones.values()) {
+      if (reg.tipo !== 'parcela' || !reg.tierra) continue;
+      const clave = reg.gx + ',' + reg.gy;
+      const a = ahora.get(clave);
+      if (a) this._pintarAjeno(reg, a);
+      else if (antes.has(clave) && !(this.cropData && this.cropData.get(reg.plotId))) this._tierraLibre(reg);
+    }
+  }
+
+  _repintarAjenos() {
+    if (!this._ajenos || !this._ajenos.size || !this._construcciones) return;
+    for (const reg of this._construcciones.values()) {
+      const a = reg.tipo === 'parcela' ? this._ajenos.get(reg.gx + ',' + reg.gy) : null;
+      if (a) this._pintarAjeno(reg, a);
+    }
+  }
+
+  /**
+   * Con el mismo updatePlotVisual() del huerto, que lo apunta como MIO en
+   * cropData: se deja como estaba, para que no se pueda regar ni cosechar.
+   */
+  _pintarAjeno(reg, a) {
+    if (!reg || !reg.tierra || !a || !a.crop || typeof this.updatePlotVisual !== 'function') return;
+    if (!this.plotImages || this.plotImages.get(reg.plotId) !== reg.tierra) return;
+    const c = Object.assign({}, a.crop, { cropConfig: this._configDeCultivo(a.crop) });
+    const mapa = this.cropData;
+    const antes = mapa && mapa.get(reg.plotId);
+    try { this.updatePlotVisual(reg.plotId, c); } catch (e) {}
+    if (mapa) { if (antes) mapa.set(reg.plotId, antes); else mapa.delete(reg.plotId); }
+    if (reg.texto) {
+      const estado = c.isDead ? 'rotten' : c.isCompleted ? 'ready' : c.isWatered ? 'growing' : 'needs water';
+      reg.texto.setText(a.deNombre + ' · ' + estado);
+      reg.texto.setColor('#bfe3ff');
+    }
+  }
+
+  _tierraLibre(reg) {
+    try { reg.tierra.setTexture('tierra_seca'); reg.tierra.setDisplaySize(reg.w, reg.h); } catch (e) {}
+    if (reg.texto) { reg.texto.setText(''); reg.texto.setVisible(false); reg.texto.setColor('#ffffff'); }
+  }
+
+  _parcelaDePlotId(plotId) {
+    if (!this._construcciones) return null;
+    for (const reg of this._construcciones.values()) if (reg.plotId === plotId) return reg;
+    return null;
+  }
+
+  /**
+   * El clic en una parcela (el del huerto heredado), con lo de la isla de
+   * otro delante: lo sembrado por otro no se toca; de visita sin grupo de
+   * pago, solo se cuida lo que ya es mío.
+   */
+  handlePlotClick(plotId, pointer) {
+    const reg = this._parcelaDePlotId(plotId);
+    const a = reg && this._ajenos ? this._ajenos.get(reg.gx + ',' + reg.gy) : null;
+    if (a) {
+      this._avisoConstruccion('🌱 ' + a.deNombre + "'s crop: only they can water and harvest it.", 'info');
+      return;
+    }
+    if (this._islaDe) {
+      if (!this._prefijoParcela) return;     // de solo mirar
+      const mio = !!(this.cropData && this.cropData.get(plotId));
+      if (!this._coop && !mio) {
+        this._avisoConstruccion("Only members of a paid group can plant on a teammate's island.", 'info');
+        return;
+      }
+      const sel = this.STATE && this.STATE.selectedItem;
+      if (sel && sel.id === 'espantapajaros') {
+        this._avisoConstruccion('Scarecrows guard the crops of your own island.', 'info');
+        return;
+      }
+    }
+    // El huerto aún no ha arrancado (sin socket todavía): nada que hacer.
+    if (!(this.pendingPlantings instanceof Map)) return;
+    return super.handlePlotClick(plotId, pointer);
+  }
+
+  /** La barra de construir, de visita con un grupo de pago (se monta una vez). */
+  _montarConstruccionCoop(d) {
+    if (Number(d && d.maximo) > 0) this._maxConstrucciones = Number(d.maximo);
+    if (d && d.tablas) this._construccionHabilitada = !!(d.tablas.parcelas && d.tablas.cons_parcelas);
+    if (!this._barraCoopMontada) {
+      this._barraCoopMontada = true;
+      this._crearFantasma();
+      this._montarEntradaConstruccion();
+      this._montarBarraConstruccion();
+      return;
+    }
+    const barra = document.getElementById('lands-construir');
+    if (barra && barra.classList.contains('oculto')) {
+      barra.classList.remove('oculto');
+      this._colocarBarraConstruccion();
+    }
+    this._pintarBarraConstruccion();
+  }
+
+  /** Sin grupo de pago: fuera la barra y el modo (los oyentes se quedan, sin modo no hacen nada). */
+  _apagarConstruccionCoop() {
+    if (!this._barraCoopMontada) return;
+    this._salirModoConstruir(true);
+    const barra = document.getElementById('lands-construir');
+    if (barra) barra.classList.add('oculto');
+    const panel = document.getElementById('lc-panel');
+    if (panel) panel.hidden = true;
+    const btn = document.getElementById('lc-toggle');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  /**
+   * El servidor avisa a todos los que están en la isla: `isla:cambio` (un
+   * compañero ha construido) e `isla:cultivos` (alguien ha sembrado, regado
+   * o cosechado). Se espera 400 ms para juntar ráfagas en una lectura.
+   */
+  _engancharAvisosIsla() {
+    if (this._avisosIslaFuera) this._avisosIslaFuera();
+    const socket = this.socket;
+    if (!socket || typeof socket.on !== 'function' || typeof socket.off !== 'function') return;
+    const runId = this._sceneRunId;
+    const vivo = () => this._construccionViva && !this._sceneStopped && this._sceneRunId === runId;
+    const alCambio = () => { if (vivo()) this._refrescarIsla(true); };
+    const alCultivos = () => { if (vivo()) this._refrescarIsla(false); };
+    socket.on('isla:cambio', alCambio);
+    socket.on('isla:cultivos', alCultivos);
+    const fuera = () => {
+      try { socket.off('isla:cambio', alCambio); socket.off('isla:cultivos', alCultivos); } catch (e) {}
+      if (this._avisosIslaFuera === fuera) this._avisosIslaFuera = null;
+    };
+    this._avisosIslaFuera = fuera;
+    if (typeof this._onceSceneEnd === 'function') this._onceSceneEnd(fuera);
+  }
+
+  _refrescarIsla(construcciones) {
+    if (construcciones) this._refrescoConstrucciones = true;
+    if (this._refrescoIsla || !this.time) return;
+    this._refrescoIsla = this.time.delayedCall(400, () => {
+      this._refrescoIsla = null;
+      const todo = this._refrescoConstrucciones;
+      this._refrescoConstrucciones = false;
+      if (!this._construccionViva) return;
+      if (this._islaDe) this._cargarVisita();
+      else if (todo) this._recargarConstrucciones();
+      else this._recargarCompartidos();
+    });
+  }
+
+  /** En MI isla: lo que siembran los compañeros (GET /api/lands/compartidos). */
+  async _recargarCompartidos() {
+    if (this._islaDe) return;
+    const runId = this._sceneRunId;
+    const r = await this._apiConstruccion('GET', '/api/lands/compartidos');
+    if (!this._construccionViva || this._sceneRunId !== runId || this._islaDe || !r.ok) return;
+    this._ponerAjenos(this._ajenosDeCompartidos(r.datos && r.datos.cultivos));
   }
 
   /** El cartel de arriba: de quien es la isla, y un boton para ir a la mia. */
@@ -2368,8 +2721,13 @@ class LandsScene extends GameScene {
       document.body.appendChild(c);
     }
     // textContent: el nombre lo eligio otro jugador.
-    c.querySelector('.gf-visita-texto').textContent =
-      '🏝️ Visiting ' + (this._islaDeNombre || this._islaDe) + "'s island";
+    const nombre = this._islaDeNombre || this._islaDe;
+    // Corto: en un móvil el cartel mide lo que cabe entre la tarjeta y los botones.
+    const texto = this._coop ? '🤝 ' + nombre + "'s island · team"
+                             : '🏝️ Visiting ' + nombre + "'s island";
+    c.title = this._coop ? 'Your paid group can build and plant here' : '';
+    const t = c.querySelector('.gf-visita-texto');
+    if (t.textContent !== texto) t.textContent = texto;
   }
 
   // =========================================================================
