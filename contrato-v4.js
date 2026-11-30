@@ -1746,7 +1746,8 @@
      bloque y su tx (la auditoría de la cadena empieza en el despliegue), el relayer con sus
      roles y los contadores LEÍDOS de la cadena, y la compilación (el sha-256 dice que los ABI
      que ya tiene el servidor son de este mismo código). Sin secretos. Las claves que el
-     servidor ya lee se llaman como en su .env (ITEM_CONTRACT_ADDRESS, LITVM_AUDIT_…). */
+     servidor ya lee se llaman como en su .env (CHAIN_ID, ITEM_CONTRACT_ADDRESS, LITVM_AUDIT_…);
+     (2026-11-30) la cadena salía como GF_CHAIN_ID, que el servidor no lee. */
   let pintaBackend = 0;
   async function pintarDatosBackend() {
     const red = S.chainId, d = cfg(red).desplegado || {}, mio = ++pintaBackend;
@@ -1784,7 +1785,7 @@
       '# Grassland Forest · ' + t('v4 contracts · data for the backend'),
       '# ' + t('Network') + ': ' + n.name + (n.environment ? ' (' + n.environment + ')' : '') + ' · ' + t('chain') + ' ' + n.chainId + (n.explorer ? ' · ' + n.explorer : ''),
       '# ' + new Date(x.generatedAt).toLocaleString(lang()) + ' · ' + t('No secrets: only public addresses and numbers.'),
-      'GF_CHAIN_ID=' + n.chainId,
+      'CHAIN_ID=' + n.chainId,
       'ITEM_CONTRACT_ADDRESS=' + c.items.address,
       'GF_V4_ITEMS_BLOCK=' + (c.items.block ?? ''),
       'LITVM_AUDIT_DEPLOYMENT_TX_HASH=' + (c.items.deployTx || ''),

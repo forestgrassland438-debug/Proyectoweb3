@@ -111,6 +111,42 @@
     return true;
   }
 
+  // ─────────────────────────────────────────────────────── LO QUE NO SE ATRAVIESA
+  /* (2026-11-30) "Como ves en la imagen el bote puede traspasar el puente y el barco": debajo
+     del muelle del ferri y del puente del mapa salvaje el mapa tiene agua (se pisan por encima),
+     y el bote solo miraba el agua. Ahora el casco tampoco entra en lo que dicen el ferri
+     (GFFerri.obstaculos: el muelle y su casco, donde esté) y la escena (_rectDelPuente).
+     `pisable`: se puede bajar del bote encima (el muelle y el puente, no el ferri). */
+  function obstaculos(scene) {
+    var l = [];
+    try { if (window.GFFerri && window.GFFerri.obstaculos) l = l.concat(window.GFFerri.obstaculos(scene) || []); } catch (e) {}
+    try {
+      if (typeof scene._rectDelPuente === 'function') {
+        var p = scene._rectDelPuente();
+        if (p) l.push({ x: p.x, y: p.y, width: p.width, height: p.height, pisable: true });
+      }
+    } catch (e) {}
+    return l;
+  }
+  function dentro(r, x, y) { return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height; }
+  /** ¿El casco con la quilla en (x, ky) queda fuera de todos los obstáculos? */
+  function cascoLibre(scene, x, ky, vista, obs) {
+    var pts = CASCO[vista] || CASCO.h;
+    obs = obs || obstaculos(scene);
+    for (var i = 0; i < obs.length; i++) {
+      for (var k = 0; k < pts.length; k++) if (dentro(obs[i], x + pts[k][0], ky + pts[k][1])) return false;
+    }
+    return true;
+  }
+  /** ¿Caben los pies (30 px de ancho) en algo que se pisa sobre el agua, como el muelle? */
+  function sobrePisable(obs, x, pies) {
+    for (var i = 0; i < obs.length; i++) {
+      var r = obs[i];
+      if (r.pisable && dentro(r, x - 19, pies) && dentro(r, x + 19, pies) && dentro(r, x, pies - 8)) return true;
+    }
+    return false;
+  }
+
   // ─────────────────────────────────────────────────────── EL DIBUJO
   function texturas(scene) {
     var listo = function () {
@@ -429,8 +465,14 @@
       var nx = prevX + (pl.x - prevX) * REMO, ny = prevY + (pl.y - prevY) * REMO;
       // El casco gira con el rumbo: de lado si va más en horizontal, de frente si no.
       var vista = Math.abs(nx - prevX) >= Math.abs(ny - prevY) ? 'h' : 'v';
-      if (!cabeCasco(scene, nx, prevY + QUILLA, vista)) nx = prevX;
-      if (!cabeCasco(scene, nx, ny + QUILLA, vista)) ny = prevY;
+      /* Ni el muelle, ni el ferri, ni el puente. Si ya está metido (el ferri se le vino
+         encima, o el bote se puso ahí antes de esto) y no cabe de ninguna manera, se le deja
+         salir mirando solo el agua: si no, no podría moverse nunca. */
+      var obs = obstaculos(scene), ky0 = prevY + QUILLA;
+      var preso = obs.length > 0 && !cascoLibre(scene, prevX, ky0, 'h', obs) && !cascoLibre(scene, prevX, ky0, 'v', obs);
+      var cabe = function (x, ky) { return cabeCasco(scene, x, ky, vista) && (preso || cascoLibre(scene, x, ky, vista, obs)); };
+      if (!cabe(nx, ky0)) nx = prevX;
+      if (!cabe(nx, ny + QUILLA)) ny = prevY;
       pl.x = nx; pl.y = ny;
     };
     boton(st).hidden = false;
@@ -456,9 +498,10 @@
 
   /** La tierra libre más cercana para los pies (y que no choque con nada). */
   function orillaCercana(st) {
-    var scene = st.scene, p = scene.player, alto = st.alto || 15;
+    var scene = st.scene, p = scene.player, alto = st.alto || 15, obs = obstaculos(scene);
     var libre = function (x, y) {
-      if (claseAgua(scene, x, y + QUILLA) !== 0) return false;
+      // Tierra seca, o algo que se pisa encima del agua (el muelle del ferri, el puente).
+      if (claseAgua(scene, x, y + QUILLA) !== 0 && !sobrePisable(obs, x, y + QUILLA)) return false;
       if (scene.map && (x < 20 || y < 20 || x > scene.map.widthInPixels - 20 || y > scene.map.heightInPixels - 60)) return false;
       return !(typeof scene._chocaConEscenario === 'function' && scene._chocaConEscenario(x - 15, y + 25, 30, alto));
     };
@@ -568,6 +611,7 @@
     var scene = st.scene, p = scene.player;
     if (Math.hypot(w.x - p.x, w.y - (p.y + QUILLA)) > ALCANCE) { aviso(scene, 'Too far — put the boat on the water closer to you.', 'info'); return; }
     if (!cabeCasco(scene, w.x, w.y)) { aviso(scene, 'The boat goes on open water.', 'info'); return; }
+    if (!cascoLibre(scene, w.x, w.y, 'h')) { aviso(scene, 'Something is in the way — put the boat on open water.', 'info'); return; }
     if (miBote(st)) { aviso(scene, 'You already have a boat on the water: pick it up with the shovel first.', 'info'); return; }
     if (st.ocupado) return;
     st.ocupado = true;

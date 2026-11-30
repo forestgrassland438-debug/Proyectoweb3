@@ -72,6 +72,10 @@
   var TEX_BARQUERO = 'gfn_barquero';          // la misma clave que pondría gf-npcs
   // Cotas del dibujo a 1x (tools/generar-ferri.py; las repite ferri.json).
   var CUADRO = 152, CENTRO = 76, AGUA = 146, BORDA_LEJOS = 106;
+  /* (2026-11-30) Para los botes (obstaculos): el muelle mide 96×50 a 1x, y el casco en el agua
+     va de la columna 1 a la 145 del cuadro (mira = 1), lo que tapan 'atras' y 'delante' entre la
+     borda lejana y la línea de agua. */
+  var MUELLE_1X = [96, 50], CASCO_1X = [1, 145];
   var SITIO_BARQUERO = [72, 130], SITIO_PASAJERO = [88, 130];
   var SITIO_MASCOTA = [114, 128];              // sus patas: a proa del pasajero, junto a las cajas
   var PIES = 44;                               // del centro del jugador a sus pies
@@ -772,6 +776,23 @@
     return s ? s.excluir.map(function (z) { return { x: z.x, y: z.y, width: z.width, height: z.height }; }) : [];
   }
 
+  /** Lo que un BOTE no puede atravesar (2026-11-30, "el bote puede traspasar el puente y el
+      barco"): el muelle, que se pisa pero tiene agua debajo, y el casco del ferri donde esté
+      ahora (amarrado o navegando). Rectángulos del mundo; `pisable`: se puede bajar del bote
+      encima. Fuera de sus dos escenas, []. Lo usa gf-botes.js. */
+  function obstaculos(scene) {
+    var s = sitioDe(scene), out = [];
+    if (!s) return out;
+    if (s.muelle) out.push({ x: s.muelle.x, y: s.muelle.y, width: MUELLE_1X[0] * ESCALA, height: MUELLE_1X[1] * ESCALA, pisable: true });
+    var st = scene.__gfFerri, f = st && st.vivo ? st.f : null;
+    if (f) {
+      var a = f.x + (CASCO_1X[0] - CENTRO) * ESCALA * f.mira, b = f.x + (CASCO_1X[1] - CENTRO) * ESCALA * f.mira;
+      out.push({ x: Math.min(a, b), y: f.agua - (AGUA - BORDA_LEJOS) * ESCALA, width: Math.abs(b - a),
+                 height: (AGUA - BORDA_LEJOS) * ESCALA + 6, pisable: false });
+    }
+    return out;
+  }
+
   /** ¿Va el jugador a bordo del ferri (subiendo, navegando o llegando)? Para
       que la caña no ofrezca pescar desde la cubierta (2026-11-28). */
   function aBordo(scene) {
@@ -780,7 +801,7 @@
   }
 
   window.GFFerri = {
-    montar: montar, desmontar: desmontar, excluir: excluir, aBordo: aBordo, SITIOS: SITIOS,
+    montar: montar, desmontar: desmontar, excluir: excluir, obstaculos: obstaculos, aBordo: aBordo, SITIOS: SITIOS,
     COTAS: { CUADRO: CUADRO, CENTRO: CENTRO, AGUA: AGUA, BORDA_LEJOS: BORDA_LEJOS, ESCALA: ESCALA, PIES: PIES,
              BARQUERO: SITIO_BARQUERO, PASAJERO: SITIO_PASAJERO },
     _interno: { estado: function (s) { return s && s.__gfFerri; }, delCuadro: delCuadro, impedimento: impedimento,
