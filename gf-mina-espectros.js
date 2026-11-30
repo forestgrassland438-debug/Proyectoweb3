@@ -105,7 +105,8 @@
     effect(st, m.x, m.y - 30, m.mage ? 0xff966a : 0x9be6d9);
     var mio = st.red ? (por && st.red.soy(por)) : true;
     if (!mio) return;
-    api('/api/monstruos/derrotado', { tipo: m.mage ? 'mago_mina' : 'fantasma_mina', n: m.n }).then(function (r) {
+    // (2026-11-29) Con dónde cayó: ahí ven su botín los compañeros de un grupo de pago.
+    api('/api/monstruos/derrotado', { tipo: m.mage ? 'mago_mina' : 'fantasma_mina', n: m.n, x: Math.round(m.x), y: Math.round(m.y) }).then(function (r) {
       if (!st.vivo || !r.ok || !r.datos.ok) return;
       var d = r.datos;
       if (Number.isFinite(Number(d.expTotal))) st.scene.nivel_exp = Math.max(Number(st.scene.nivel_exp) || 0, Number(d.expTotal));

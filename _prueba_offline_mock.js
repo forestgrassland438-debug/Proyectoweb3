@@ -79,6 +79,9 @@
     // ?palas=0 entra sin la pala de construccion (para probar que se pide).
     palas: /[?&]palas=0/.test(location.search) ? 0 : 1,
     cultivos: [],
+    // (2026-11-29) Lo que siembran los compañeros en MI isla ({ plotId: 'isla_x_y', gx, gy, deNombre, ... }).
+    compartidosMios: [],
+    islaAria: null,
     espantapajaros: 3,
     espantas: [],
     // Las antorchas (2026-10-11): las de la mochila (factura 117) y las puestas.
@@ -263,6 +266,16 @@
 
   function cuerpo(init) {
     try { return init && init.body ? JSON.parse(init.body) : {}; } catch (e) { return {}; }
+  }
+
+  // La mascota (gf-mascota.js), como la manda estadoVivo() en server2.js: 62 de vida,
+  // curándose un punto cada 30 s. Y el jugador: fantasma con ?muerto=1 (o al morir).
+  estado.fantasma = /[?&]muerto=1/.test(location.search);
+  if (estado.fantasma) estado.stats.vida = 0;
+  function estadoMascota() {
+    var jug = { ghost: !!estado.fantasma, deaths: estado.fantasma ? 1 : 0, reviveCost: 30, windowEndsAt: null };
+    if (estado.fantasma) jug.freeRevive = reviveGratisLibre();
+    return { ok: true, pet: { health: 62, maxHealth: 100, regenEveryMs: 30000, mode: 'passive', alive: true }, player: jug };
   }
 
   function responder(ruta, metodo, init, consulta) {
@@ -485,9 +498,26 @@
     if (ruta === '/api/tiempo') return { ok: true, ahora: Date.now() };
     // La mascota (gf-mascota.js), como la manda estadoVivo() en server2.js:
     // 62 de vida, curándose un punto cada 30 s.
-    if (ruta === '/api/pet/state') {
-      return { ok: true, pet: { health: 62, maxHealth: 100, regenEveryMs: 30000, mode: 'passive', alive: true },
-               player: { ghost: false, deaths: 0, reviveCost: 30, windowEndsAt: null } };
+    if (ruta === '/api/pet/state') return estadoMascota();
+    /* (2026-11-29) Morir y revivir, como /api/player/death y /api/player/revive: ?muerto=1
+       entra siendo fantasma. Con { grupo: true } se gasta el revivir gratis del grupo
+       (uno al día, en un grupo de 2 o más; ver equiposFalsos). */
+    if (ruta === '/api/player/death' && metodo === 'POST') {
+      estado.fantasma = true; estado.stats.vida = 0;
+      return estadoMascota();
+    }
+    if (ruta === '/api/player/revive' && metodo === 'POST') {
+      b = cuerpo(init);
+      if (!estado.fantasma) return Object.assign({ __status: 409, error: 'no_estas_muerto' }, estadoMascota());
+      var precioRv = 30;
+      if (b.grupo === true) {
+        if (!reviveGratisLibre()) return Object.assign({ __status: 409, error: 'sin_revivir_gratis' }, estadoMascota());
+        equipos().reviveUsado = true;
+        precioRv = 0;
+      }
+      if ((estado.stats.plata || 0) < precioRv) return Object.assign({ __status: 409, error: 'plata_insuficiente', precio: precioRv, plata: estado.stats.plata }, estadoMascota());
+      estado.stats.plata -= precioRv; estado.stats.vida = 100; estado.fantasma = false;
+      return Object.assign(estadoMascota(), { paid: precioRv, free: b.grupo === true, stats: Object.assign({}, estado.stats) });
     }
     if (/^\/api\/economia\/(precios|precio\/|servicio|quema\/)/.test(ruta)) {
       if (/[?&]precios=0/.test(location.search)) return { __status: 404, error: 'not_found' };
@@ -815,12 +845,32 @@
       return { ok: true, isla: { ancho: 128, alto: 96, casilla: 32 },
                tipos: TIPOS, maximo: 200,
                tablas: { parcelas: true, cons_parcelas: true, pala_contrucion: true }, requierePala: true,
-               construcciones: estado.construcciones.slice(), cadenaLeida: true };
+               construcciones: estado.construcciones.slice(), cadenaLeida: true,
+               // (2026-11-29) Lo que siembran en MI isla los compañeros (__mock.siembraCompanero).
+               cultivosCompartidos: estado.compartidosMios.slice() };
     }
+    if (ruta === '/api/lands/compartidos') return { ok: true, cultivos: estado.compartidosMios.slice() };
     if (ruta === '/api/lands/colocar' && metodo === 'POST') {
       b = cuerpo(init);
       var gx = Number(b.gx), gy = Number(b.gy), tipo = String(b.tipo || 'parcela');
       if (!TIPOS[tipo]) return { error: 'tipo_invalido' };
+      // (2026-11-29) En la isla de Aria, con un grupo de pago (gfColocarEnIslaDeCompanero).
+      if (b.dueno != null && String(b.dueno) !== JUGADOR) {
+        if (!coopConAria()) return { __status: 403, error: 'no_es_companero', message: "Only members of a paid group can build on each other's islands." };
+        if (TIPOS[tipo].capacidad) return { __status: 403, error: 'solo_el_dueno', message: 'Only the island owner can place chests.' };
+        var islaA = islaDeAria();
+        if (islaA.construcciones.some(function (c) {
+          return gx < c.gx + 2 && gx + 2 > c.gx && gy < c.gy + 2 && gy + 2 > c.gy;
+        })) return { __status: 409, error: 'ocupado' };
+        if (cuantos(tipo) <= 0) return { __status: 400, error: 'no_tienes', itemId: tipo };
+        sumar(tipo, -1);
+        var cA = { tipo: tipo, gx: gx, gy: gy, ancho: 2, alto: 2, invoiceId: 950 + islaA.construcciones.length };
+        islaA.construcciones.push(cA);
+        avisarIsla('isla:cambio', { tipo: tipo, gx: gx, gy: gy });
+        var facA = estado.facturaDe[tipo] || 199;
+        return { ok: true, construccion: cA,
+                 gastado: { itemId: tipo, invoiceId: facA, manualId: tipo + '#' + facA, cantidadRestante: cuantos(tipo) } };
+      }
       if (estado.construcciones.some(function (c) {
         return gx < c.gx + 2 && gx + 2 > c.gx && gy < c.gy + 2 && gy + 2 > c.gy;
       })) return { error: 'ocupado' };
@@ -1033,20 +1083,25 @@
     }
     // ── La isla de OTRO, de visita (ver /api/lands/visita en server2.js) ──
     if (ruta === '/api/lands/visita') {
+      /* (2026-11-29) Con ?grupo=paid el jugador y Aria están en un grupo de pago: `coop`,
+         el prefijo de sus parcelas en esta isla (cisla_<huella>_) y lo que ha sembrado
+         Cid (otro compañero) en la parcela 39,20. Lo mío sale de estado.cultivos. */
+      var islaV = islaDeAria(), coopV = coopConAria();
+      var miosV = estado.cultivos.filter(function (k) { return String(k.plotId).indexOf(PREFIJO_ARIA) === 0; }).map(function (k) {
+        var pV = String(k.plotId).slice(PREFIJO_ARIA.length).split('_');
+        return Object.assign({}, k, { plotId: 'isla_' + pV[0] + '_' + pV[1], gx: Number(pV[0]), gy: Number(pV[1]), mio: true, deNombre: JUGADOR });
+      });
+      var compartidosV = islaV.deCompaneros.concat(miosV);
       return { ok: true, dueno: { playerName: 'Aria', username: 'Aria' },
-               tipos: { parcela: { ancho: 2, alto: 2, itemId: 'parcela' }, cofre2: { ancho: 2, alto: 2, itemId: 'cofre2', capacidad: 7 } },
-               construcciones: [ { tipo: 'cofre2', gx: 26, gy: 20, ancho: 2, alto: 2 },
-                                 { tipo: 'parcela', gx: 30, gy: 20, ancho: 2, alto: 2 },
-                                 { tipo: 'parcela', gx: 33, gy: 20, ancho: 2, alto: 2 },
-                                 { tipo: 'parcela', gx: 36, gy: 20, ancho: 2, alto: 2 } ],
-               cultivos: [ { plotId: 'isla_33_20', cropType: 'Semillax', growthStage: 3, growthDuration: 60,
-                             currentGrowthTime: 20, isWatered: true, isCompleted: false, isDead: false,
-                             cropConfig: { images: { stage1: 'tierra_seca_plant', stage2: 'tierra_mojada_plant',
-                               stage3: 'tierra_mojada_plant2', stage4: 'tierra_mojada_plant3',
-                               stage5: 'tierra_muerta_plant4' } } },
-                           { plotId: 'isla_36_20', cropType: 'Semillax', growthStage: 4, growthDuration: 60,
-                             currentGrowthTime: 60, isWatered: true, isCompleted: true, isDead: false,
-                             cropConfig: { images: { stage4: 'tierra_mojada_plant3' } } } ] };
+               coop: coopV,
+               prefijoParcela: coopV || miosV.length ? PREFIJO_ARIA : null,
+               maximo: 200,
+               tablas: coopV ? { parcelas: true, cons_parcelas: true } : undefined,
+               cultivosCompartidos: compartidosV,
+               tipos: { parcela: { ancho: 2, alto: 2, itemId: 'parcela' }, cofre2: { ancho: 2, alto: 2, itemId: 'cofre2', capacidad: 7 },
+                        espantapajaros: { ancho: 2, alto: 2, itemId: 'espantapajaros' } },
+               construcciones: islaV.construcciones.slice(),
+               cultivos: islaV.cultivos.slice() };
     }
     // ── "My NFTs" (ver /api/nft/mios en server2.js). ?nft=0: sin colección.
     if (ruta === '/api/battle/leaderboard') {
@@ -1359,8 +1414,9 @@
         redEnviar({ t: 'bote:estado', id: self.id, sala: self._sala, d: Object.assign({}, bt) });
       }
     }
-    huertoFalso(self, evento, datos);
+    huertoFalso(self, evento, datos, ack);
     amigosFalsos(self, evento, datos);
+    equiposFalsos(self, evento, datos);
     redSalida(self, evento, datos);
     var cb = typeof ack === 'function' ? ack : (typeof datos === 'function' ? datos : null);
     if (cb) setTimeout(function () { try { cb({ ok: true, success: true }); } catch (e) {} }, 10);
@@ -1424,9 +1480,375 @@
     }
   }
 
+  /* (2026-11-29) LOS GREMIOS Y GRUPOS DE MENTIRA (gf-gremios.js), con las reglas de
+     Desktop/gremios-grupos.js: Aria te invita a un grupo de pago, Bram a un gremio, y
+     hay grupos públicos y gremios para buscar. Lo justo para recorrer el panel: crear,
+     pagar (con su confirmación), entrar, invitar, el chat y salir.
+     ?grupo=free|paid entra ya en un grupo (con Aria y Cid); ?gremio=1, en un gremio. */
+  var EQ = null;
+  var PRECIOS_EQ = { pago: 50000, dias: 30, entradaMin: 100, entradaMax: 1000000, maxFree: 5, maxPaid: 8, comisionPct: 5 };
+  var CONOCIDOS_EQ = { Aria: 12, Bram: 9, Cid: 3, Dana: 4, Eli: 7, Fen: 20 };
+  function miembroEq(n, nivel, extra) {
+    var m = { playerName: n, username: n, nivel: nivel, nameColor: null, online: true, canal: 1, zona: 'world',
+              desde: new Date(Date.now() - 86400000).toISOString() };
+    Object.keys(extra || {}).forEach(function (k) { m[k] = extra[k]; });
+    return m;
+  }
+  function grupoNuevo(tipo, nombre, soyLider, otros) {
+    var ms = [miembroEq(JUGADOR, 6, { lider: soyLider })].concat((otros || []).map(function (m, i) { m.lider = !soyLider && i === 0; return m; }));
+    return { id: 'g_' + (++EQ.n), nombre: nombre || (JUGADOR + "'s group"), tipo: tipo, comprado: tipo,
+             pagoHasta: tipo === 'paid' ? new Date(Date.now() + 30 * 86400000).toISOString() : null,
+             entrada: 0, publico: true, max: tipo === 'paid' ? 8 : 5, soyLider: soyLider,
+             lider: soyLider ? JUGADOR : ms[1].playerName, creado: new Date().toISOString(), miembros: ms, invitados: [] };
+  }
+  function gremioNuevo(o, miRango, otros) {
+    var ms = [miembroEq(JUGADOR, 6, { rango: miRango })].concat(otros || []);
+    return { id: o.id || 'gr_' + (++EQ.n), nombre: o.nombre, tag: o.tag, descripcion: o.descripcion || '', emblema: o.emblema || '🛡️',
+             color: o.color || '#3498db', ingreso: o.ingreso || 'solicitud', creado: new Date().toISOString(), max: 50, miRango: miRango,
+             lider: miRango === 'lider' ? JUGADOR : ((otros || [])[0] || {}).playerName, miembros: ms, solicitudes: [], invitados: [] };
+  }
+  function equipos() {
+    if (EQ) return EQ;
+    var hace = function (ms) { return new Date(Date.now() - ms).toISOString(); };
+    EQ = {
+      n: 0, grupo: null, gremio: null, reviveUsado: false, enviadas: [], respuestas: 0,
+      invGrupo: [{ id: 'g_aria', nombre: 'Night Hunters', tipo: 'paid', entrada: 0, miembros: 3, max: 8, lider: 'Aria', por: 'Aria', cuando: hace(300000) }],
+      invGremio: [{ id: 'gr_wolf', nombre: 'Wolf Pack', tag: 'WOLF', emblema: '🐺', color: '#3498db', miembros: 12, por: 'Bram', cuando: hace(3600000) }],
+      publicos: [
+        { id: 'g_pub1', nombre: 'Forest Rangers', tipo: 'free', entrada: 0, miembros: 2, max: 5, enLinea: 2, lider: 'Cid', liderNivel: 3 },
+        { id: 'g_pub2', nombre: 'Golden Raiders', tipo: 'paid', entrada: 2500, miembros: 5, max: 8, enLinea: 4, lider: 'Dana', liderNivel: 21 }
+      ],
+      gremios: [
+        { id: 'gr_wolf', nombre: 'Wolf Pack', tag: 'WOLF', emblema: '🐺', color: '#3498db', ingreso: 'invitacion', descripcion: 'Hunters of the wild lands. Daily boss runs.', miembros: 12, max: 50 },
+        { id: 'gr_sun', nombre: 'Sunrise Farmers', tag: 'SUN', emblema: '🍀', color: '#2ecc71', ingreso: 'abierto', descripcion: 'Crops, cows and good vibes.', miembros: 31, max: 50 },
+        { id: 'gr_drgn', nombre: 'Dragon Lords', tag: 'DRGN', emblema: '🐉', color: '#e74c3c', ingreso: 'solicitud', descripcion: 'Level 30+ only. PvP and the caldera.', miembros: 49, max: 50 }
+      ],
+      chats: { grupo: [], gremio: [] }
+    };
+    var qg = (/[?&]grupo=(free|paid)/.exec(location.search) || [])[1];
+    if (qg) {
+      EQ.grupo = grupoNuevo(qg, 'Tester crew', true, [miembroEq('Aria', 12, { zona: 'island', islaDe: 'Aria' }), miembroEq('Cid', 3, { zona: 'mine' })]);
+      EQ.chats.grupo = [{ id: 'cg1', de: 'Aria', deNombre: 'Aria', nameColor: null, texto: 'Boss in the wild lands at 8, who is in?', cuando: hace(900000) },
+                        { id: 'cg2', de: 'Cid', deNombre: 'Cid', nameColor: null, texto: 'me! bring potions 🧪', cuando: hace(600000) }];
+    }
+    if (/[?&]gremio=1/.test(location.search)) {
+      EQ.gremio = gremioNuevo({ nombre: 'Silver Oaks', tag: 'OAK', emblema: '🌲', color: '#1abc9c', ingreso: 'solicitud', descripcion: 'Builders and explorers. We farm together every weekend.' },
+        'lider', [miembroEq('Aria', 12, { rango: 'oficial', zona: 'island', islaDe: 'Aria' }), miembroEq('Bram', 9, { rango: 'miembro', zona: 'mine' }),
+                  miembroEq('Dana', 4, { rango: 'miembro', online: false, canal: null, zona: null })]);
+      EQ.gremio.solicitudes = [{ playerName: 'Eli', username: 'Eli', nivel: 7, nameColor: null, online: true, canal: 1, cuando: hace(900000) }];
+      EQ.chats.gremio = [{ id: 'cr1', de: 'Aria', deNombre: 'Aria', nameColor: null, texto: 'Welcome to the new members!', cuando: hace(7200000) }];
+    }
+    return EQ;
+  }
+  function reviveGratisLibre() {
+    var E = equipos();
+    return !!(E.grupo && E.grupo.miembros.length >= 2 && !E.reviveUsado);
+  }
+
+  /* (2026-11-29) LA ISLA DE ARIA, de visita, con lo que se puede hacer EN EQUIPO
+     (ver /api/lands/visita y gfColocarEnIslaDeCompanero en server2.js): con un grupo
+     de pago con ella se construye y se siembra allí. Mis parcelas en su isla llevan
+     el prefijo de su huella; lo de Aria va como isla_x_y y lo de Cid como compartido. */
+  var PREFIJO_ARIA = 'cisla_a1b2c3d4e5f6_';
+  var IMAGENES_ZANAHORIA = { stage1: 'tierra_seca_plant', stage2: 'tierra_mojada_plant', stage3: 'tierra_mojada_plant2',
+                             stage4: 'tierra_mojada_plant3', stage5: 'tierra_muerta_plant4' };
+  function islaDeAria() {
+    if (estado.islaAria) return estado.islaAria;
+    estado.islaAria = {
+      construcciones: [ { tipo: 'cofre2', gx: 26, gy: 20, ancho: 2, alto: 2 },
+                        { tipo: 'parcela', gx: 30, gy: 20, ancho: 2, alto: 2 },
+                        { tipo: 'parcela', gx: 33, gy: 20, ancho: 2, alto: 2 },
+                        { tipo: 'parcela', gx: 36, gy: 20, ancho: 2, alto: 2 },
+                        { tipo: 'parcela', gx: 39, gy: 20, ancho: 2, alto: 2 } ],
+      cultivos: [ { plotId: 'isla_33_20', cropType: 'Semillax', growthStage: 3, growthDuration: 60,
+                    currentGrowthTime: 20, isWatered: true, isCompleted: false, isDead: false,
+                    cropConfig: { images: IMAGENES_ZANAHORIA } },
+                  { plotId: 'isla_36_20', cropType: 'Semillax', growthStage: 4, growthDuration: 60,
+                    currentGrowthTime: 60, isWatered: true, isCompleted: true, isDead: false,
+                    cropConfig: { images: { stage4: 'tierra_mojada_plant3' } } } ],
+      deCompaneros: [ { plotId: 'isla_39_20', gx: 39, gy: 20, mio: false, deNombre: 'Cid', cropType: 'Semillax',
+                        growthStage: 1, growthDuration: 60, currentGrowthTime: 0, isWatered: false, isCompleted: false,
+                        isDead: false, cropConfig: { images: IMAGENES_ZANAHORIA } } ]
+    };
+    return estado.islaAria;
+  }
+  function coopConAria() {
+    var g = equipos().grupo;
+    return !!(g && g.tipo === 'paid' && g.miembros.some(function (m) { return m.playerName === 'Aria'; }));
+  }
+  /* gfAvisarIsla: a todos los de la isla (aquí, a los sockets de la página). */
+  function avisarIsla(evento, datos) {
+    setTimeout(function () { sockets.forEach(function (s) { if (s.connected) s._fire(evento, datos); }); }, 30);
+  }
+  function estadoGrupoFalso() {
+    var E = equipos(), g = E.grupo;
+    if (g) g.enLinea = g.miembros.filter(function (m) { return m.online; }).length;
+    return { ok: true, grupo: g ? JSON.parse(JSON.stringify(g)) : null, invitaciones: g ? [] : E.invGrupo.slice(), precios: PRECIOS_EQ,
+             revive: { disponible: reviveGratisLibre(), usadoHoy: E.reviveUsado, requiere: 2, conGrupo: !!g } };
+  }
+  function estadoGremioFalso() {
+    var E = equipos(), g = E.gremio;
+    if (g) g.enLinea = g.miembros.filter(function (m) { return m.online; }).length;
+    var copia = g ? JSON.parse(JSON.stringify(g)) : null;
+    if (copia && copia.miRango === 'miembro') { copia.solicitudes = []; copia.invitados = []; }
+    return { ok: true, gremio: copia, invitaciones: g ? [] : E.invGremio.slice(), solicitudesEnviadas: E.enviadas.slice(),
+             limites: { max: 50, nombre: [3, 20], tag: [2, 4], descripcion: 160 },
+             emblemas: ['🛡️', '⚔️', '🐉', '🦁', '🐺', '🦅', '🌲', '🔥', '💎', '👑', '🌙', '⭐', '🍀', '🌊', '⚡', '🏹'],
+             colores: ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6', '#ecf0f1'] };
+  }
+  function equiposFalsos(s, evento, datos) {
+    if (!/^(grupo|gremio):/.test(evento)) return;
+    var E = equipos(), d = datos || {}, g = E.grupo, r = E.gremio;
+    var dar = function (ev, x, ms) { setTimeout(function () { s._fire(ev, x); }, ms || 25); };
+    var aviso = function (tipo, texto) { dar('equipo:aviso', { tipo: tipo, texto: texto }); };
+    var deGrupo = function () { dar('grupo:estado', estadoGrupoFalso(), 40); };
+    var deGremio = function () { dar('gremio:estado', estadoGremioFalso(), 40); };
+    var saldo = function () { return (estado.stats.oro || 0) * 1e6 + (estado.stats.plata || 0) * 1000 + (estado.stats.bronce || 0); };
+    var cobrar = function (n) {
+      var deB = Math.min(estado.stats.bronce || 0, n), falta = n - deB;
+      estado.stats.bronce -= deB;
+      if (falta > 0) { var rotas = Math.ceil(falta / 1000); estado.stats.plata -= rotas; estado.stats.bronce += rotas * 1000 - falta; }
+      dar('equipo:saldo', { stats: Object.assign({}, estado.stats) });
+    };
+    var pago = function (accion, precio, extra) {
+      if (d.pagar && Math.floor(Number(d.precio) || 0) >= precio) {
+        if (saldo() < precio) { aviso('err', 'Not enough coins: ' + precio.toLocaleString('en-US') + ' Bronze needed.'); return false; }
+        cobrar(precio);
+        return true;
+      }
+      dar('grupo:precio', Object.assign({ accion: accion, precio: precio, saldo: saldo() }, extra || {}));
+      return false;
+    };
+    var entrarEnGrupo = function (info) {
+      var otros = [miembroEq(info.lider || 'Aria', CONOCIDOS_EQ[info.lider] || 12), miembroEq('Bram', 9, { zona: 'mine' })];
+      E.grupo = grupoNuevo(info.tipo, info.nombre, false, otros);
+      E.grupo.entrada = info.entrada || 0;
+      E.chats.grupo = [];
+      aviso('ok', 'You joined ' + info.nombre + '.');
+      deGrupo();
+    };
+    var mensaje = function (cual, de, texto) {
+      var m = { id: 'c' + (++E.n) + Date.now().toString(36), de: de, deNombre: de, nameColor: null, texto: String(texto || '').slice(0, 300), cuando: new Date().toISOString() };
+      E.chats[cual] = E.chats[cual].concat([m]).slice(-80);
+      dar(cual + ':chat', m);
+    };
+    switch (evento) {
+      case 'grupo:estado': deGrupo(); return;
+      case 'gremio:estado': deGremio(); return;
+      case 'grupo:publicos': dar('grupo:publicos', { ok: true, lista: E.publicos.slice() }); return;
+      case 'grupo:crear':
+        if (g) return aviso('err', 'You are already in a group.');
+        if (d.nombre && (String(d.nombre).length < 3 || String(d.nombre).length > 24)) return aviso('err', 'The name needs 3 to 24 characters.');
+        if (d.tipo === 'paid' && !pago('crear', PRECIOS_EQ.pago, { tipo: 'paid', dias: PRECIOS_EQ.dias })) return;
+        E.grupo = grupoNuevo(d.tipo === 'paid' ? 'paid' : 'free', d.nombre, true, []);
+        E.grupo.entrada = Math.floor(Number(d.entrada) || 0);
+        E.grupo.publico = d.publico !== false;
+        E.chats.grupo = [];
+        aviso('ok', 'Group created. Invite your friends!');
+        return deGrupo();
+      case 'grupo:renovar':
+        if (!g || !g.soyLider) return aviso('err', 'Only the leader can do that.');
+        if (!pago('renovar', PRECIOS_EQ.pago, { dias: PRECIOS_EQ.dias })) return;
+        g.tipo = g.comprado = 'paid'; g.max = 8;
+        g.pagoHasta = new Date(Math.max(Date.now(), Date.parse(g.pagoHasta) || 0) + PRECIOS_EQ.dias * 86400000).toISOString();
+        aviso('ok', 'Paid perks active until ' + new Date(g.pagoHasta).toLocaleDateString('en-US') + '.');
+        return deGrupo();
+      case 'grupo:unirse': {
+        if (g) return aviso('err', 'You are already in a group.');
+        var pub = E.publicos.filter(function (x) { return x.id === d.id; })[0];
+        if (!pub) return aviso('err', 'That group no longer exists.');
+        if (pub.miembros >= pub.max) return aviso('err', 'That group is full.');
+        if (pub.entrada > 0 && !pago('unirse', pub.entrada, { id: pub.id, nombre: pub.nombre })) return;
+        return entrarEnGrupo(pub);
+      }
+      case 'grupo:invitacion:responder': {
+        var inv = E.invGrupo.filter(function (x) { return x.id === d.id; })[0];
+        if (!inv) return aviso('err', 'That invitation is no longer valid.');
+        E.invGrupo = E.invGrupo.filter(function (x) { return x !== inv; });
+        if (!d.aceptar) { aviso('info', 'Invitation declined.'); return deGrupo(); }
+        if (g) return aviso('err', 'You are already in a group.');
+        return entrarEnGrupo(inv);
+      }
+      case 'grupo:invitar': {
+        if (!g || !g.soyLider) return aviso('err', 'Only the leader can invite.');
+        var nom = String(d.nombre || '').trim(), nivel = CONOCIDOS_EQ[nom];
+        if (!nivel) return aviso('err', 'No player called "' + nom + '".');
+        if (g.miembros.some(function (m) { return m.playerName === nom; })) return aviso('err', nom + ' is already in the group.');
+        g.invitados.push({ playerName: nom, username: nom, nivel: nivel, nameColor: null, online: true, canal: 1, cuando: new Date().toISOString() });
+        aviso('ok', 'Invitation sent to ' + nom + '.');
+        deGrupo();
+        // A los 3 s acepta (como haría el otro jugador).
+        setTimeout(function () {
+          var G = E.grupo;
+          if (!G || !G.invitados.some(function (i) { return i.playerName === nom; }) || G.miembros.length >= G.max) return;
+          G.invitados = G.invitados.filter(function (i) { return i.playerName !== nom; });
+          G.miembros.push(miembroEq(nom, nivel));
+          aviso('info', '👥 ' + nom + ' joined the group.');
+          deGrupo();
+        }, 3000);
+        return;
+      }
+      case 'grupo:invitacion:cancelar':
+        if (g) g.invitados = g.invitados.filter(function (i) { return i.playerName !== d.playerName; });
+        return deGrupo();
+      case 'grupo:expulsar':
+        if (!g || !g.soyLider) return aviso('err', 'Only the leader can do that.');
+        g.miembros = g.miembros.filter(function (m) { return m.playerName !== d.playerName; });
+        aviso('ok', d.playerName + ' was removed from the group.');
+        return deGrupo();
+      case 'grupo:lider':
+        if (!g || !g.soyLider) return aviso('err', 'Only the leader can do that.');
+        g.soyLider = false; g.lider = d.playerName;
+        g.miembros.forEach(function (m) { m.lider = m.playerName === d.playerName; });
+        aviso('ok', d.playerName + ' is now the leader.');
+        return deGrupo();
+      case 'grupo:editar':
+        if (!g || !g.soyLider) return aviso('err', 'Only the leader can do that.');
+        if (d.nombre != null) g.nombre = String(d.nombre);
+        if (d.entrada != null) g.entrada = Math.floor(Number(d.entrada) || 0);
+        if (d.publico != null) g.publico = !!d.publico;
+        aviso('ok', 'Group updated.');
+        return deGrupo();
+      case 'grupo:salir':
+        if (!g) return aviso('err', 'You are not in a group.');
+        E.grupo = null; aviso('ok', 'You left ' + g.nombre + '.');
+        return deGrupo();
+      case 'grupo:disolver':
+        if (!g || !g.soyLider) return aviso('err', 'Only the leader can do that.');
+        E.grupo = null; aviso('ok', g.nombre + ' was disbanded.');
+        return deGrupo();
+      case 'grupo:chat':
+      case 'gremio:chat': {
+        var cual = evento.split(':')[0];
+        if (!(cual === 'grupo' ? g : r)) return aviso('err', cual === 'grupo' ? 'You are not in a group.' : 'You are not in a guild.');
+        var t = String(d.texto || '').replace(/\s+/g, ' ').trim();
+        if (!t) return;
+        mensaje(cual, JUGADOR, t);
+        // Contesta alguien (uno de cada dos mensajes), para ver llegar uno ajeno.
+        if (++E.respuestas % 2 === 1) setTimeout(function () { mensaje(cual, 'Aria', cual === 'grupo' ? 'On my way! 🏃' : 'Nice, see you there 👍'); }, 1800);
+        return;
+      }
+      case 'grupo:chat:historial':
+        return dar('grupo:chat:historial', { ok: true, mensajes: g ? E.chats.grupo.slice() : [] });
+      case 'gremio:chat:historial':
+        return dar('gremio:chat:historial', { ok: true, mensajes: r ? E.chats.gremio.slice() : [] });
+      case 'gremio:buscar': {
+        var q = String(d.q || '').trim().toLowerCase();
+        var lista = E.gremios.filter(function (x) { return !q || x.nombre.toLowerCase().indexOf(q) >= 0 || x.tag.toLowerCase().indexOf(q) >= 0; })
+          .map(function (x) { return Object.assign({}, x, { solicitado: E.enviadas.some(function (e) { return e.id === x.id; }) }); });
+        return dar('gremio:lista', { ok: true, q: String(d.q || '').trim(), lista: lista });
+      }
+      case 'gremio:crear': {
+        if (r) return aviso('err', 'You are already in a guild.');
+        var nm = String(d.nombre || '').trim(), tg = String(d.tag || '').toUpperCase();
+        if (nm.length < 3 || nm.length > 20) return aviso('err', 'The name needs 3 to 20 characters.');
+        if (!/^[A-Z0-9]{2,4}$/.test(tg)) return aviso('err', 'The tag needs 2 to 4 letters or numbers.');
+        if (E.gremios.some(function (x) { return x.tag === tg; })) return aviso('err', 'The tag [' + tg + '] is taken.');
+        E.gremio = gremioNuevo({ nombre: nm, tag: tg, emblema: d.emblema, color: d.color, ingreso: d.ingreso, descripcion: d.descripcion }, 'lider', []);
+        E.chats.gremio = [];
+        aviso('ok', 'Guild [' + tg + '] ' + nm + ' founded!');
+        return deGremio();
+      }
+      case 'gremio:unirse': {
+        if (r) return aviso('err', 'You are already in a guild.');
+        var gr = E.gremios.filter(function (x) { return x.id === d.id; })[0];
+        if (!gr) return aviso('err', 'That guild no longer exists.');
+        if (gr.miembros >= gr.max) return aviso('err', 'That guild is full.');
+        if (gr.ingreso === 'invitacion') return aviso('err', 'That guild only accepts invited players.');
+        if (gr.ingreso === 'solicitud') {
+          if (!E.enviadas.some(function (e) { return e.id === gr.id; })) E.enviadas.push({ id: gr.id, nombre: gr.nombre, tag: gr.tag, emblema: gr.emblema, color: gr.color });
+          aviso('ok', 'Request sent to [' + gr.tag + ']. An officer will answer.');
+          return deGremio();
+        }
+        E.gremio = gremioNuevo(gr, 'miembro', [miembroEq('Fen', 20, { rango: 'lider' }), miembroEq('Eli', 7, { rango: 'oficial' })]);
+        E.enviadas = [];
+        aviso('ok', 'Welcome to [' + gr.tag + '] ' + gr.nombre + '!');
+        return deGremio();
+      }
+      case 'gremio:solicitud:cancelar':
+        E.enviadas = E.enviadas.filter(function (e) { return e.id !== d.id; });
+        aviso('info', 'Request cancelled.');
+        return deGremio();
+      case 'gremio:invitacion:responder': {
+        var ig = E.invGremio.filter(function (x) { return x.id === d.id; })[0];
+        if (!ig) return aviso('err', 'That invitation is no longer valid.');
+        E.invGremio = E.invGremio.filter(function (x) { return x !== ig; });
+        if (!d.aceptar) { aviso('info', 'Invitation declined.'); return deGremio(); }
+        var base = E.gremios.filter(function (x) { return x.id === ig.id; })[0] || ig;
+        E.gremio = gremioNuevo(base, 'miembro', [miembroEq('Bram', 9, { rango: 'lider', zona: 'mine' }), miembroEq('Aria', 12, { rango: 'oficial' })]);
+        E.enviadas = [];
+        aviso('ok', 'Welcome to [' + base.tag + '] ' + base.nombre + '!');
+        return deGremio();
+      }
+      case 'gremio:solicitud:responder':
+        if (!r || r.miRango === 'miembro') return aviso('err', 'Only officers can do that.');
+        var so = r.solicitudes.filter(function (x) { return x.playerName === d.playerName; })[0];
+        r.solicitudes = r.solicitudes.filter(function (x) { return x !== so; });
+        if (so && d.aceptar) r.miembros.push(miembroEq(so.playerName, so.nivel, { rango: 'miembro' }));
+        aviso(d.aceptar ? 'ok' : 'info', d.aceptar ? d.playerName + ' joined the guild.' : 'Request declined.');
+        return deGremio();
+      case 'gremio:invitar': {
+        if (!r || r.miRango === 'miembro') return aviso('err', 'Only officers can invite.');
+        var ni = String(d.nombre || '').trim();
+        if (!CONOCIDOS_EQ[ni]) return aviso('err', 'No player called "' + ni + '".');
+        r.invitados.push({ playerName: ni, username: ni, nivel: CONOCIDOS_EQ[ni], nameColor: null, online: true, canal: 1, cuando: new Date().toISOString() });
+        aviso('ok', 'Invitation sent to ' + ni + '.');
+        return deGremio();
+      }
+      case 'gremio:invitacion:cancelar':
+        if (r) r.invitados = r.invitados.filter(function (i) { return i.playerName !== d.playerName; });
+        return deGremio();
+      case 'gremio:expulsar':
+        if (!r || r.miRango === 'miembro') return aviso('err', 'Only officers can do that.');
+        r.miembros = r.miembros.filter(function (m) { return m.playerName !== d.playerName; });
+        aviso('ok', d.playerName + ' was removed from the guild.');
+        return deGremio();
+      case 'gremio:rango':
+        if (!r || r.miRango !== 'lider') return aviso('err', 'Only the leader can do that.');
+        r.miembros.forEach(function (m) { if (m.playerName === d.playerName) m.rango = d.rango === 'oficial' ? 'oficial' : 'miembro'; });
+        aviso('ok', d.playerName + (d.rango === 'oficial' ? ' is now an officer.' : ' is now a member.'));
+        return deGremio();
+      case 'gremio:lider':
+        if (!r || r.miRango !== 'lider') return aviso('err', 'Only the leader can do that.');
+        r.miembros.forEach(function (m) { if (m.playerName === d.playerName) m.rango = 'lider'; else if (m.playerName === JUGADOR) m.rango = 'oficial'; });
+        r.miRango = 'oficial'; r.lider = d.playerName;
+        aviso('ok', d.playerName + ' now leads the guild.');
+        return deGremio();
+      case 'gremio:editar':
+        if (!r || r.miRango !== 'lider') return aviso('err', 'Only the leader can do that.');
+        ['descripcion', 'emblema', 'color', 'ingreso'].forEach(function (k) { if (d[k] != null) r[k] = d[k]; });
+        aviso('ok', 'Guild updated.');
+        return deGremio();
+      case 'gremio:salir':
+        if (!r) return aviso('err', 'You are not in a guild.');
+        E.gremio = null; aviso('ok', 'You left [' + r.tag + '] ' + r.nombre + '.');
+        return deGremio();
+      case 'gremio:disolver':
+        if (!r || r.miRango !== 'lider') return aviso('err', 'Only the leader can do that.');
+        E.gremio = null; aviso('ok', '[' + r.tag + '] ' + r.nombre + ' was disbanded.');
+        return deGremio();
+    }
+  }
+
   /* EL HUERTO DE MENTIRA: la configuración de una semilla y los cultivos
      sembrados, lo justo para sembrar en las parcelas de la isla. */
-  function huertoFalso(s, evento, datos) {
+  /* Una casilla de la isla de Aria (cisla_) que no se puede sembrar: el motivo, o null. */
+  function motivoCislaOcupada(plotId) {
+    if (String(plotId).indexOf(PREFIJO_ARIA) !== 0) return null;
+    var p = String(plotId).slice(PREFIJO_ARIA.length), iA = islaDeAria();
+    if (iA.cultivos.some(function (k) { return k.plotId === 'isla_' + p; }) ||
+        iA.deCompaneros.some(function (k) { return k.plotId === 'isla_' + p; }) ||
+        estado.cultivos.some(function (k) { return k.plotId === plotId; })) return 'This plot already has a crop.';
+    if (!coopConAria()) return "Only members of a paid group can plant on each other's islands.";
+    return null;
+  }
+  function huertoFalso(s, evento, datos, ack) {
+    // (2026-11-29) Las dos preguntas de antes de sembrar (antispam y casilla libre), como server2.js.
+    if (evento === 'checkPlantLock') setTimeout(function () { s._fire('plantLockStatus', { locked: false, secondsRemaining: 0 }); }, 20);
+    if (evento === 'plantCheck' && typeof ack === 'function') {
+      var mC = motivoCislaOcupada(datos && datos.plotId);
+      setTimeout(function () { ack(mC ? { ok: false, error: mC } : { ok: true }); }, 20);
+    }
     var CONFIG = {
       Semillax: { id: 'Semillax', name: 'Zanahoria', growthTime: 60, waterCost: 1, foodCost: 0.2, wateringCost: 0.5,
                   levelReq: 0, images: { stage1: 'tierra_seca_plant', stage2: 'tierra_mojada_plant',
@@ -1439,6 +1861,15 @@
       var crop = { userId: datos.userId, plotId: datos.plotId, cropType: datos.seedType, seedType: datos.seedType,
                    growthStage: 1, isWatered: false, isCompleted: false, isDead: false,
                    growthDuration: 60, currentGrowthTime: 0, cropConfig: CONFIG[datos.seedType] };
+      // (2026-11-29) Una casilla física, un cultivo: en la isla de Aria, ni encima de lo suyo ni de lo de Cid.
+      if (String(datos.plotId).indexOf(PREFIJO_ARIA) === 0) {
+        var mS = motivoCislaOcupada(datos.plotId);
+        if (mS) {
+          setTimeout(function () { s._fire('plantError', { plotId: datos.plotId, error: mS }); }, 30);
+          return;
+        }
+        avisarIsla('isla:cultivos', { plotId: 'isla_' + String(datos.plotId).slice(PREFIJO_ARIA.length) });
+      }
       estado.cultivos.push(crop);
       setTimeout(function () { s._fire('plantSuccess', { plotId: datos.plotId, crop: crop }); }, 30);
     }
@@ -1637,6 +2068,24 @@
   window.__mock = {
     estado: estado,
     sockets: sockets,
+    // (2026-11-29) Un compañero siembra (o cosecha) en una parcela de MI isla, y el
+    // servidor avisa a la isla (isla:cultivos), como gfAvisarIsla.
+    siembraCompanero: function (gx, gy, nombre) {
+      estado.compartidosMios = estado.compartidosMios.filter(function (k) { return !(k.gx === gx && k.gy === gy); });
+      estado.compartidosMios.push({ plotId: 'isla_' + gx + '_' + gy, gx: gx, gy: gy, mio: false, deNombre: nombre || 'Aria',
+                                    cropType: 'Semillax', growthStage: 2, growthDuration: 60, currentGrowthTime: 10,
+                                    isWatered: true, isCompleted: false, isDead: false, cropConfig: { images: IMAGENES_ZANAHORIA } });
+      avisarIsla('isla:cultivos', { plotId: 'isla_' + gx + '_' + gy });
+      return estado.compartidosMios.length;
+    },
+    cosechaCompanero: function (gx, gy) {
+      estado.compartidosMios = estado.compartidosMios.filter(function (k) { return !(k.gx === gx && k.gy === gy); });
+      if (estado.islaAria) estado.islaAria.deCompaneros = estado.islaAria.deCompaneros.filter(function (k) { return !(k.gx === gx && k.gy === gy); });
+      avisarIsla('isla:cultivos', { plotId: 'isla_' + gx + '_' + gy });
+      return estado.compartidosMios.length;
+    },
+    // Sale del grupo de pago (el servidor deja de dar `coop`).
+    sinGrupo: function () { equipos().grupo = null; return true; },
     // Intervalos creados entre `desdeMs` y `hastaMs` que siguen vivos.
     intervalosDesde: function (desdeMs, hastaMs) {
       var out = [];
@@ -1716,6 +2165,29 @@
     seVaOtro: function (id) {
       var s = window.globalSocket;
       if (s && s._fire) s._fire('playerLeft', { id: id || 'otro1' });
+    },
+    // (2026-11-29) Un compañero de un grupo de pago mata algo cerca y comparte el botín
+    // (como 'grupo:botin' en server2.js), en la sala de la escena activa.
+    botinGrupo: function (dx, dy, tipo) {
+      var s = window.globalSocket;
+      var escenas = (window.game && window.game.scene && window.game.scene.getScenes(true)) || [];
+      var sc = escenas.filter(function (e) { return typeof e._salaDeEscena === 'function' && e.player; })[0];
+      if (!s || !s._fire || !sc) return false;
+      var t = Date.now();
+      s._fire('grupo:botin', { de: 'Aria', sala: sc._salaDeEscena() + '#1', x: sc.player.x + (dx == null ? 140 : dx), y: sc.player.y + (dy || 0),
+        tipo: tipo || 'lobo', caducaMs: 300000,
+        botin: [{ id: 'bg' + t, itemId: 'mineral_hierro', cantidad: 2 }, { id: 'bg' + (t + 1), itemId: 'moneda_bronce', cantidad: 350, incentivo: true }] });
+      return ['bg' + t, 'bg' + (t + 1)];
+    },
+    // Lo coge otro compañero: se quita aquí también.
+    botinFuera: function (id) {
+      var s = window.globalSocket;
+      if (s && s._fire) s._fire('grupo:botin:fuera', { id: id });
+    },
+    // Un compañero cerca caza un monstruo: la experiencia compartida.
+    ayudaGrupo: function (exp) {
+      var s = window.globalSocket;
+      if (s && s._fire) s._fire('grupo:ayuda', { de: 'Aria', tipo: 'lobo', nombre: 'Wolf', exp: exp || 25, expTotal: (estado.stats.exp = (estado.stats.exp || 0) + (exp || 25)) });
     }
   };
   console.log('[mock] backend de mentira instalado');

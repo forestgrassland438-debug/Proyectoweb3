@@ -231,6 +231,9 @@
        create(); con `defer` el orden de estas etiquetas es el de ejecución. -->
   <!-- El traductor del chat (2026-10-05): antes que el chat y los privados. -->
   <script src="./gf-traductor.js?v=audit20261016.0a04d6c20da2" defer></script>
+  <!-- (2026-11-29) Gremios y grupos free o de pago: la pestaña "Guilds" del panel de
+       amigos. ANTES que gf-amigos.js: este mira si existe GFGremios al construir el panel. -->
+  <script src="./gf-gremios.js?v=22.9.4432e959c384" defer></script>
   <script src="./gf-amigos.js?v=22.9.59db7fd80c41" defer></script>
   <!-- (2026-10-25) Lo que cambia el administrador (nivel, exp, monedas) lo
        adopta al momento el jugador conectado: aviso 'admin:ajuste'. -->

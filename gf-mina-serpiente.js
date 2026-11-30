@@ -1528,7 +1528,8 @@
 
   function cobrar(st, x, y) {
     var scene = st.scene;
-    api('/api/monstruos/derrotado', { tipo: 'serpiente_mina' }).then(function (r) {
+    // (2026-11-29) Con dónde cayó: ahí ven su botín los compañeros de un grupo de pago.
+    api('/api/monstruos/derrotado', { tipo: 'serpiente_mina', x: Math.round(x), y: Math.round(y) }).then(function (r) {
       if (!st.vivo) return;
       var d = (r && r.datos) || {};
       if (!r || !r.ok || !d.ok) {
@@ -1608,6 +1609,30 @@
   function limpiarBotin(st) {
     if (st.cargasBotin) { Array.from(st.cargasBotin).forEach(function (soltar) { soltar(); }); st.cargasBotin.clear(); }
     st.botin.slice().forEach(function (m) { quitarMonton(st, m); });
+  }
+
+  /* (2026-11-29) EL BOTÍN COMPARTIDO DE UN GRUPO DE PAGO (gf-gremios.js): cuando lo coge
+     otro compañero (o quien lo mató), el servidor avisa con `grupo:botin:fuera` y aquí se
+     quita el montón, con un desvanecido corto para que no parezca un fallo. Si ya se estaba
+     recogiendo (lo pisé yo a la vez), se deja: la respuesta del servidor decide. */
+  function quitarBotinPorId(st, id) {
+    if (!st || !st.botin || id == null) return false;
+    for (var i = 0; i < st.botin.length; i++) {
+      var m = st.botin[i];
+      if (m.id !== id || m.recogiendo) continue;
+      m.recogiendo = true;
+      try { if (m.flota) m.flota.stop(); } catch (e) {}
+      try {
+        if (st.scene && m.spr && m.spr.scene) {
+          st.scene.tweens.add({ targets: [m.spr, m.halo].filter(Boolean), alpha: 0, duration: 260,
+            onComplete: function () { quitarMonton(st, m); } });
+          return true;
+        }
+      } catch (e) {}
+      quitarMonton(st, m);
+      return true;
+    }
+    return false;
   }
 
   function actualizarBotin(st, pj) {
@@ -1828,7 +1853,7 @@
   }
 
   window.GFMinaSerpiente = {
-    _botin: { crear: soltarMonton, actualizar: actualizarBotin, texturas: texturas, limpiar: limpiarBotin },
+    _botin: { crear: soltarMonton, actualizar: actualizarBotin, texturas: texturas, limpiar: limpiarBotin, quitar: quitarBotinPorId },
     montar: montar,
     desmontar: desmontar,
     _interno: { estado: function (s) { return s && s.__gfSerpiente; }, gritar: gritar, velocidadJugador: velocidadJugador,

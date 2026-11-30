@@ -467,8 +467,11 @@
     // Pestañas
     var tabs = el('div', 'gfa-tabs');
     tabs.id = 'gfa-tabs';
-    [['friends', 'Friends'], ['online', 'Online'],
-     ['requests', 'Requests'], ['messages', 'Messages']].forEach(function (p) {
+    var pestanas = [['friends', 'Friends'], ['online', 'Online'],
+                    ['requests', 'Requests'], ['messages', 'Messages']];
+    // (2026-11-29) Gremios y grupos (gf-gremios.js): la quinta pestaña, si el módulo está.
+    if (global.GFGremios) pestanas.push(['teams', 'Guilds']);
+    pestanas.forEach(function (p) {
       var b = el('button', 'gfa-tab');
       b.type = 'button';
       b.setAttribute('data-tab', p[0]);
@@ -662,11 +665,16 @@
     pintarChapa();
   }
 
-  /** El número rojo del botón: solicitudes + privados sin leer. */
+  /** Lo pendiente de gremios y grupos (invitaciones, solicitudes, chats sin leer). */
+  function pendientesEquipo() {
+    try { return (global.GFGremios && global.GFGremios.pendientes()) || 0; } catch (e) { return 0; }
+  }
+
+  /** El número rojo del botón: solicitudes + privados sin leer (+ gremios y grupos). */
   function pintarChapa() {
     var chapa = doc.getElementById('gfa-chapa');
     if (!chapa) return;
-    var n = (estado.entrantes ? estado.entrantes.length : 0) + (estado.noLeidos || 0);
+    var n = (estado.entrantes ? estado.entrantes.length : 0) + (estado.noLeidos || 0) + pendientesEquipo();
     chapa.textContent = n > 99 ? '99+' : String(n);
     chapa.classList.toggle('ver', n > 0);
   }
@@ -744,10 +752,17 @@
           }
           // (2026-11-02) Si no llega el bronce, el servidor cambia lo justo de plata u oro.
           var conCambio = Number.isFinite(Number(d.bronce)) && Number(d.bronce) < precio;
-          if (global.confirm('Travel to ' + n + ' for ' + precio.toLocaleString('en-US') + ' Bronze?\n(The farther away, the more it costs.)' +
-                             (conCambio ? '\nYou do not have enough Bronze: the exact value will be exchanged from your Silver or Gold, and the change comes back in Bronze.' : ''))) {
-            socket.emit('friends:ir', { playerName: d.playerName, pagar: true, precio: precio });
-          }
+          // (2026-11-29) A un compañero de un grupo de pago, a mitad de precio: se dice cuánto se ahorra.
+          var rebaja = Math.floor(Number(d.rebajaGrupo) || 0);
+          var irPagando = function () {
+            if (enlazar()) socket.emit('friends:ir', { playerName: d.playerName, pagar: true, precio: precio });
+          };
+          /* La confirmación propia y no confirm(): en el móvil confirm() congela el
+             juego (y el socket) hasta que se conteste. */
+          confirmar('Travel to ' + n + ' for ' + precio.toLocaleString('en-US') + ' Bronze?\n(The farther away, the more it costs.)' +
+                    (rebaja > 0 ? '\n👥 Paid group discount: −' + rebaja.toLocaleString('en-US') + ' Bronze.' : '') +
+                    (conCambio ? '\nYou do not have enough Bronze: the exact value will be exchanged from your Silver or Gold, and the change comes back in Bronze.' : ''),
+                    irPagando, 'Travel · ' + precio.toLocaleString('en-US'), 'ok');
           return;
         }
         var porque = {
@@ -1055,7 +1070,7 @@
    * (y con él el socket y las animaciones) hasta que se conteste, y en el PC
    * roba el foco. Además así se ve como el resto del juego.
    */
-  function confirmar(texto, alSi, textoBoton) {
+  function confirmar(texto, alSi, textoBoton, clase) {
     var anterior = doc.getElementById('gfa-confirmar');
     if (anterior) anterior.remove();
     var fondo = el('div');
@@ -1067,13 +1082,15 @@
                          'rgba(64,160,255,0.35);border-radius:14px;padding:18px;max-width:320px;' +
                          'box-shadow:0 8px 32px rgba(0,60,150,.5);';
     var t = el('div', null, texto);
-    t.style.cssText = 'color:#dff0ff;font-size:13px;line-height:1.5;margin-bottom:14px;' +
+    // pre-line: los saltos de línea del texto se ven (precios, avisos de dos líneas).
+    t.style.cssText = 'color:#dff0ff;font-size:13px;line-height:1.5;margin-bottom:14px;white-space:pre-line;' +
                       'font-family:"Segoe UI",system-ui,sans-serif;';
     var fila = el('div');
-    fila.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+    fila.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;';
     var no = el('button', 'gfa-btn', 'Cancel');
     no.type = 'button';
-    var si = el('button', 'gfa-btn mal', textoBoton || 'Remove');
+    // `clase`: 'ok' para lo que no es borrar (pagar, aceptar); por defecto, rojo.
+    var si = el('button', 'gfa-btn ' + (clase === 'ok' ? 'ok' : 'mal'), textoBoton || 'Remove');
     si.type = 'button';
     var quitarCaja = function () { if (fondo.parentNode) fondo.parentNode.removeChild(fondo); };
     no.addEventListener('click', quitarCaja);
@@ -1583,7 +1600,8 @@
       n.type = 'button';
       n.title = b.titulo || '';
       n.setAttribute('aria-label', b.titulo || b.icono);
-      n.addEventListener('click', function (e) { e.stopPropagation(); b.al(); });
+      // El botón va como argumento: un menú (⋯) se abre a su lado.
+      n.addEventListener('click', function (e) { e.stopPropagation(); b.al(n); });
       acc.appendChild(n);
     });
     f.appendChild(acc);
@@ -1599,11 +1617,9 @@
     return v;
   }
 
-  function pintar() {
+  function pintarPestanas() {
     if (!listo) return;
-
-    // Pestañas
-    var pips = { requests: estado.entrantes.length, messages: estado.noLeidos };
+    var pips = { requests: estado.entrantes.length, messages: estado.noLeidos, teams: pendientesEquipo() };
     [].forEach.call(nodos.tabs.children, function (b) {
       var id = b.getAttribute('data-tab');
       b.classList.toggle('on', id === pestana);
@@ -1613,6 +1629,12 @@
       pip.textContent = n > 99 ? '99+' : String(n);
       pip.style.display = n > 0 ? 'flex' : 'none';
     });
+  }
+
+  function pintar() {
+    if (!listo) return;
+
+    pintarPestanas();
 
     // Conversación abierta: manda sobre todo lo demás.
     if (pestana === 'messages' && chatCon) {
@@ -1631,6 +1653,14 @@
     nodos.buscar.style.display = (pestana === 'friends' || pestana === 'online') ? 'flex' : 'none';
 
     var L = nodos.lista;
+
+    /* (2026-11-29) Gremios y grupos: lo pinta gf-gremios.js, y ANTES de vaciar la
+       lista —guarda el foco y el desplazamiento de lo que se estaba escribiendo. */
+    if (pestana === 'teams') {
+      if (global.GFGremios) { try { global.GFGremios.pintar(L, ui()); } catch (e) { console.warn('[GFAmigos] gremios', e); } }
+      return;
+    }
+
     L.textContent = '';
 
     if (pestana === 'friends')  pintarAmigos(L);
@@ -1977,23 +2007,27 @@
   // ── Abrir y cerrar ────────────────────────────────────────────────────────
 
   function irA(cual) {
+    if (cual === 'teams' && !global.GFGremios) cual = 'friends';
     pestana = cual;
     chatCon = null;
     buscados = null;
     if (cual === 'online')   pedirEnLinea();
     if (cual === 'messages') pedirBandeja();
     if (cual === 'friends' || cual === 'requests') pedirEstado();
+    if (cual === 'teams') global.GFGremios.pedir();
     pintar();
   }
 
   function abrirPanel(cual) {
     construir();
+    if (cual === 'teams' && !global.GFGremios) cual = 'friends';
     if (cual) pestana = cual;
     abierto = true;
     nodos.panel.classList.add('abierto');
     pedirEstado();
     if (pestana === 'online')   pedirEnLinea();
     if (pestana === 'messages' && !chatCon) pedirBandeja();
+    if (pestana === 'teams' && global.GFGremios) global.GFGremios.pedir();
     pintar();
   }
 
@@ -2009,6 +2043,7 @@
     cerrarMenuConversacion();
     cerrarMenuJugador();
     alternarEmojis(false);
+    if (global.GFGremios) { try { global.GFGremios.cerrarFlotantes(); } catch (e) {} }
     nodos.panel.classList.remove('abierto');
     /* Se le devuelve el foco al lienzo: si se queda en el campo de búsqueda, en
        el PC el personaje no se mueve porque las teclas se las come el input. */
@@ -2230,6 +2265,8 @@
     engancharBoton();
     enlazar();
     pedirEstado();
+    // (2026-11-29) Gremios y grupos escuchan el mismo socket (y el botín del grupo, la escena).
+    if (global.GFGremios) { try { global.GFGremios.montar(escena); } catch (e) { console.warn('[GFAmigos] gremios', e); } }
 
     arrancarVigilante();
     return true;
@@ -2254,6 +2291,21 @@
     var soltar = scene && ciclosEscena.get(scene);
     if (soltar) { scene.events.off('shutdown', soltar); scene.events.off('destroy', soltar); ciclosEscena.delete(scene); }
     if (escena === scene) { escena = null; cerrarMenuJugador(); cerrarMenuConversacion(); cerrarPaletaReaccion(); }
+    if (global.GFGremios) { try { global.GFGremios.desmontar(scene); } catch (e) {} }
+  }
+
+  /* Las piezas que se le prestan a gf-gremios.js (pinta su pestaña con ellas, para
+     que se vea y se comporte igual que el resto del panel). */
+  var piezas = null;
+  function ui() {
+    if (piezas) return piezas;
+    piezas = {
+      el: el, filaJugador: filaJugador, vacio: vacio, confirmar: confirmar, aviso: aviso,
+      irCon: irCon, visitarIsla: visitarIsla, desescapar: desescapar, colorSeguro: colorSeguro,
+      hace: hace, hora: hora, cerrarPanel: cerrarPanel,
+      yo: function () { return estado.yo || null; }
+    };
+    return piezas;
   }
 
   // ── API ───────────────────────────────────────────────────────────────────
@@ -2282,6 +2334,15 @@
     miNombre: function () { return (estado.yo && estado.yo.username) || null; },
     /** Refresca desde el servidor. La llaman las escenas al entrar. */
     refrescar: pedirEstado,
+    // (2026-11-29) Para gf-gremios.js: repintar su pestaña, la chapa y las piezas del panel.
+    _repintar: function () {
+      pintarChapa();
+      pintarPestanas();
+      if (abierto && pestana === 'teams' && !chatCon) pintar();
+    },
+    _pintarChapa: function () { pintarChapa(); pintarPestanas(); },
+    _pestana: function () { return abierto ? pestana : null; },
+    _ui: ui,
     _interno: {
       estado: function () { return estado; },
       // (2026-11-23) Los dos viajes del panel (tools/viajes-vip-muerte.test.cjs).

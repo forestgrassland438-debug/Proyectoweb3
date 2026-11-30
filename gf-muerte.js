@@ -65,9 +65,13 @@
     var css = document.createElement('style');
     css.id = 'gf-muerte-css';
     css.textContent = [
+      // width:max-content: con left:50% el ancho "encogido" sería medio móvil y
+      // los dos botones (pagar y el gratis del grupo) se partirían en dos líneas.
       '#gf-death{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);',
+      'width:max-content;max-width:calc(100vw - 24px);',
       'display:none;z-index:100000;font-family:system-ui,-apple-system,Segoe UI,',
       'Roboto,sans-serif;text-align:center;pointer-events:none}',
+      '#gf-death-fila{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}',
       '#gf-death.abierto{display:block}',
       '#gf-death-tag{display:block;font-size:11px;letter-spacing:2px;color:#cfd8ee;',
       'text-shadow:0 1px 3px rgba(0,0,0,.9);margin:0 0 5px}',
@@ -79,6 +83,15 @@
       '#gf-death-btn:hover{background:rgba(32,60,40,.96)}',
       '#gf-death-btn:disabled{opacity:.55;cursor:not-allowed}',
       '#gf-death-precio{font-weight:400;color:#b7d8bb;margin-left:6px}',
+      // (2026-11-29) El revivir gratis del grupo (uno al día): azul, al lado del de pagar.
+      '#gf-death-free{pointer-events:auto;min-height:44px;padding:9px 18px;',
+      'border-radius:24px;border:2px solid #7cc4ff;background:rgba(16,34,62,.94);',
+      'color:#e6f3ff;font-size:15px;font-weight:600;cursor:pointer;',
+      'box-shadow:0 6px 22px rgba(0,0,0,.55);white-space:nowrap}',
+      '#gf-death-free:hover{background:rgba(26,52,92,.96)}',
+      '#gf-death-free:disabled{opacity:.55;cursor:not-allowed}',
+      '#gf-death-free-sub{font-weight:400;color:#b5d6f5;margin-left:6px;font-size:12px}',
+      '@media (max-width:420px){#gf-death-btn,#gf-death-free{padding:9px 14px;font-size:14px}}',
       '#gf-death-aviso{pointer-events:none;margin:6px 0 0;font-size:12px;',
       'color:#f0c95e;text-shadow:0 1px 3px rgba(0,0,0,.9);min-height:15px}',
       // Al intentar trabajar siendo fantasma, el botón de revivir da un salto.
@@ -98,11 +111,26 @@
     // Todo el texto que ve el jugador va en INGLÉS.
     p.innerHTML =
       '<span id="gf-death-tag">YOU DIED</span>' +
+      '<div id="gf-death-fila">' +
       '<button id="gf-death-btn">Revive<span id="gf-death-precio">30 silver</span></button>' +
+      '<button id="gf-death-free" style="display:none">🤝 Free revive<span id="gf-death-free-sub">group · 1/day</span></button>' +
+      '</div>' +
       '<p id="gf-death-aviso"></p>';
     document.body.appendChild(p);
-    p.querySelector('#gf-death-btn').addEventListener('click', pagarRevivir);
+    // Envueltos: el clic trae el evento, y pagarRevivir(evento) gastaría el gratis.
+    p.querySelector('#gf-death-btn').addEventListener('click', function () { pagarRevivir(false); });
+    var libre = p.querySelector('#gf-death-free');
+    if (libre) libre.addEventListener('click', function () { pagarRevivir(true); });
     return p;
+  }
+
+  /** Un aviso del juego (el de la escena si lo hay; si no, la línea de la píldora). */
+  function avisoJuego(texto, tipo) {
+    try {
+      var sc = montado && montado.scene;
+      if (sc && sc.notifications && typeof sc.notifications.show === 'function') { sc.notifications.show(texto, tipo || 'info'); return; }
+    } catch (e) {}
+    aviso(texto);
   }
 
   function aviso(t) {
@@ -121,26 +149,38 @@
       precio.textContent = e.reviveCost + ' silver' +
         (e.deaths > 1 ? ' · #' + e.deaths : '');
     }
+    // (2026-11-29) El gratis del grupo solo se enseña si el servidor dice que queda.
+    var libre = document.getElementById('gf-death-free');
+    if (libre) libre.style.display = (e.ghost && e.freeRevive) ? '' : 'none';
   }
 
-  function pagarRevivir() {
+  /** grupo = true: el revivir gratis del grupo (uno al día). Si no, se paga en plata. */
+  function pagarRevivir(grupo) {
     var m = mascota();
     if (!m || !m.revivirJugador) return;
+    var gratis = grupo === true;
     var btn = document.getElementById('gf-death-btn');
+    var libre = document.getElementById('gf-death-free');
     if (btn) btn.disabled = true;
+    if (libre) libre.disabled = true;
     aviso('');
-    m.revivirJugador().then(function (r) {
+    m.revivirJugador(gratis ? { grupo: true } : undefined).then(function (r) {
       if (btn) btn.disabled = false;
+      if (libre) libre.disabled = false;
       if (r.ok) {
-        log('revivido por', r.pagado, 'de plata');
+        log('revivido por', r.pagado, 'de plata', r.gratis ? '(el gratis del grupo)' : '');
         // El HUD PRIMERO: si se repinta antes de actualizar la vida, el
         // vigilante la ve todavia en 0 y vuelve a declarar la muerte.
         if (r.stats && montado) refrescarHud(montado.scene, r.stats);
         aplicarVisual(false);
         pintar();
+        if (r.gratis) avisoJuego('💖 Revived for free — your group revive for today is used.', 'success');
         return;
       }
-      if (r.error === 'plata_insuficiente') {
+      if (r.error === 'sin_revivir_gratis') {
+        aviso('Your free group revive is not available (once a day, in a group of 2+).');
+        pintar();
+      } else if (r.error === 'plata_insuficiente') {
         aviso('Not enough silver. You need ' + r.precio + ' and you have ' + r.plata + '.');
       } else if (r.error === 'no_estas_muerto') {
         aplicarVisual(false); pintar();

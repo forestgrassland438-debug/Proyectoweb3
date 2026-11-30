@@ -2188,6 +2188,418 @@ Game treasury funds are already out of circulation: burning them lowers the tota
 can be burned: the protected reserve stays.|se pueden quemar: la reserva protegida se queda.
 Adjustment saved.|Ajuste guardado.
 Defaults loaded. Save to apply them.|Valores por defecto cargados. Guarda para aplicarlos.
+Blockchain · Contract v4|Blockchain · Contrato v4
+Contract v4 console|Consola del contrato v4
+Roles, tables, players, counters, NFT, batches, migration and the treasury, read and signed from your wallet.|Roles, tablas, jugadores, contadores, NFT, lotes, migración y el tesoro, leídos y firmados desde tu cartera.
+Wallet not connected|Cartera sin conectar
+Wrong network|Red equivocada
+Not available|Sin cartera
+Switch network|Cambiar de red
+Contract|Contrato
+Server contract|Contrato del servidor
+Custom address|Otra dirección
+Use this contract|Usar este contrato
+Roles & ownership|Roles y propiedad
+Tables|Tablas
+Transactions & batches|Transacciones y lotes
+Deploy|Desplegar
+Pause contract|Pausar contrato
+Resume contract|Reanudar contrato
+Turn usage counter on|Encender el contador de usos
+Turn usage counter off|Apagar el contador de usos
+Turn the usage counter on|Encender el contador de usos
+Turn the usage counter off|Apagar el contador de usos
+Pausing stops every write (create, spend, transfer, slots, NFT). Reading and treasury withdrawals keep working. A guardian can pause but only an admin can resume.|La pausa detiene toda escritura (crear, gastar, transferir, casillas, NFT). Leer y los retiros del tesoro siguen funcionando. Un guardián puede pausar, pero solo un administrador puede reanudar.
+Accounts with a role|Cuentas con rol
+Admin = 1 · Operator = 2 · Guardian = 4. The game relayer only needs|Administrador = 1 · Operador = 2 · Guardián = 4. El relayer del juego solo necesita
+Operator|Operador
+: it plays (create, spend, transfer, slots, batches) and may create tables or raise limits, but cannot lower them or change flags.|: juega (crear, gastar, transferir, casillas, lotes) y puede crear tablas o subir límites, pero no bajarlos ni cambiar las señales.
+Give or change roles|Dar o cambiar roles
+Save roles|Guardar roles
+Ownership|Propiedad
+New owner|Nuevo dueño
+Start ownership transfer|Iniciar el traspaso de propiedad
+Start ownership transfer to|Iniciar el traspaso de propiedad a
+Accept ownership|Aceptar la propiedad
+Renounce my roles|Renunciar a mis roles
+Ownership moves in two steps (the new owner must accept) and can never be renounced, so the contract is never left without an owner.|La propiedad cambia en dos pasos (el nuevo dueño debe aceptarla) y nunca se puede renunciar, así el contrato nunca se queda sin dueño.
+Search tables|Buscar tablas
+New table|Nueva tabla
+In circulation / limit|En circulación / límite
+Minted|Acuñado
+Per player|Por jugador
+Updated|Actualizada
+Player wallet|Cartera del jugador
+Look up|Consultar
+Transaction counter|Contador de transacciones
+Turn on|Encender
+Turn off|Apagar
+Counter on|Contador encendido
+Counter off|Contador apagado
+When it is on, every write adds one to its use (create, spend, transfer, slots, NFT…) inside the contract. A batch counts as one transaction. It costs a little gas per operation, so it starts off.|Encendido, cada escritura suma uno a su uso (crear, gastar, transferir, casillas, NFT…) dentro del contrato. Un lote cuenta como una transacción. Cuesta un poco de gas por operación, por eso empieza apagado.
+Use this treasury|Usar este tesoro
+Transactions|Transacciones
+Last block|Último bloque
+Add counts made outside the contract|Sumar recuentos hechos fuera del contrato
+Use (tag)|Uso (etiqueta)
+Batch builder|Constructor de lotes
+Several operations in ONE transaction (one fee). Atomic: all or nothing. With an operation id the batch can be retried safely: it is applied only once.|Varias operaciones en UNA transacción (una sola comisión). Atómico: todo o nada. Con un id de operación el lote se puede reintentar sin miedo: se aplica una sola vez.
+Add call|Añadir llamada
+Atomic|Atómico
+Yes: all or nothing|Sí: todo o nada
+No: failed calls are skipped|No: las llamadas que fallen se saltan
+Operation id|Id de operación
+New id|Nuevo id
+Simulate|Simular
+Sign and send batch|Firmar y enviar el lote
+Was this id applied?|¿Se aplicó este id?
+Name and symbol|Nombre y símbolo
+Metadata URI|URI de metadatos
+Make a table NFT|Convertir una tabla en NFT
+NFT tables|Tablas NFT
+Look up a token|Buscar un token
+Token id (= invoice id)|Id del token (= id de la factura)
+Sale price (for royalty)|Precio de venta (para el royalty)
+Export (for a v5 or a backup)|Exportar (para una v5 o una copia)
+Reads everything page by page and downloads one JSON file: tables with flags and caps, active invoices with their slot, counters, accounts, the NFT collection, frozen players and roles.|Lee todo página a página y descarga un archivo JSON: tablas con señales y topes, facturas activas con su casilla, contadores, cuentas, la colección NFT, los jugadores congelados y los roles.
+Export everything|Exportar todo
+Only one player|Solo un jugador
+Export player|Exportar jugador
+Import a JSON file|Importar un archivo JSON
+Into THIS contract, by the owner and before sealing. Invoices that already exist are skipped, so it can be resumed.|En ESTE contrato, por el dueño y antes de sellar. Las facturas que ya existen se saltan, así que se puede retomar.
+Export file|Archivo exportado
+Invoices per transaction|Facturas por transacción
+Import|Importar
+From the v2 / v3 contract|Desde el contrato v2 / v3
+Without scripts: the v4 reads the old contract and copies each invoice with its table (limits, burned, minted). Repeating is safe.|Sin scripts: la v4 lee el contrato viejo y copia cada factura con su tabla (límites, quemado, acuñado). Repetir es seguro.
+Old contract|Contrato viejo
+1 · Set as source (reserves its ids)|1 · Fijar como origen (reserva sus ids)
+From id|Desde el id
+Ids per transaction|Ids por transacción
+2 · Import all invoices|2 · Importar todas las facturas
+Or only one player|O solo un jugador
+Import player|Importar jugador
+Seal|Sellar
+After sealing, nothing can be imported again. Do it only when the numbers match.|Después de sellar no se puede volver a importar nada. Hazlo solo cuando las cifras cuadren.
+Seal migration|Sellar la migración
+Stop|Parar
+Treasury v4 address|Dirección del tesoro v4
+Pause treasury|Pausar el tesoro
+Resume treasury|Reanudar el tesoro
+Partners|Socios
+Partner|Socio
+Share|Parte
+Label|Etiqueta
+Since|Socio desde
+Share %|Parte %
+Add or change|Añadir o cambiar
+Revenue|Ingresos
+Deposit and split|Depositar y repartir
+Split from free balance|Repartir del saldo libre
+What is owed|Lo adeudado
+Withdraw mine|Retirar lo mío
+Multisend|Envío múltiple
+One line per payment:|Una línea por pago:
+. Up to 200 per transaction. A wallet that rejects the payment does not stop the others: it is kept for it to withdraw.|. Hasta 200 por transacción. Una cartera que rechaza el pago no frena a las demás: se le guarda para que lo retire.
+Payments|Pagos
+Token (empty = native coin)|Token (vacío = moneda nativa)
+Pay with|Pagar con
+My wallet (sent now)|Mi cartera (se envía ahora)
+Treasury free balance|Saldo libre del tesoro
+Sweep free balance|Barrer el saldo libre
+Sweep|Barrer
+Send to|Enviar a
+Only the free balance (what is not owed to partners or to failed payments) can ever be swept.|Solo se puede barrer el saldo libre (lo que no se debe a socios ni a pagos fallidos).
+Deploy the v4 contracts|Desplegar los contratos v4
+Three transactions from your wallet, in this order. The game server keeps using its contract until you change it in|Tres transacciones desde tu cartera, en este orden. El servidor del juego sigue usando su contrato hasta que lo cambies en
+Owner of the new contracts|Dueño de los contratos nuevos
+1 · Deploy the extension|1 · Desplegar la extensión
+2 · Deploy the items contract|2 · Desplegar el contrato de objetos
+3 · Deploy the treasury (optional)|3 · Desplegar el tesoro (opcional)
+Game relayer|Relayer del juego
+4 · Give it the Operator role|4 · Darle el rol de Operador
+Use the new contracts in this console|Usar los contratos nuevos en esta consola
+Transactions sent from this console|Transacciones enviadas desde esta consola
+Clear list|Vaciar la lista
+Kept only in this browser. A transaction already sent is never sent twice: if the page closes while waiting, look it up here.|Se guarda solo en este navegador. Una transacción ya enviada nunca se envía dos veces: si la página se cierra mientras espera, búscala aquí.
+Review before signing|Revisa antes de firmar
+Sign and send|Firmar y enviar
+Contract v4|Contrato v4
+Continue|Continuar
+Contract in use|Contrato en uso
+Console sections|Secciones de la consola
+wood, gold…|madera, oro…
+Invalid address|Dirección no válida
+Write a whole number|Escribe un número entero
+Number out of range|Número fuera de rango
+Write an amount like 1.5|Escribe una cantidad como 1.5
+The amount must be greater than zero|La cantidad debe ser mayor que cero
+This field is required|Este campo es obligatorio
+Too long|Demasiado largo
+At most 31 characters|Como mucho 31 caracteres
+Unknown error|Error desconocido
+You rejected it in the wallet.|Lo rechazaste en la cartera.
+Arithmetic or internal error|Error aritmético o interno
+Call|Llamada
+of the batch failed|del lote falló
+No wallet detected. Install MetaMask or open this page from the control center.|No se detecta ninguna cartera. Instala MetaMask o abre esta página desde el centro de control.
+Switch to|Cambiar a
+The wallet is on chain|La cartera está en la cadena
+the game uses|el juego usa
+Connect the wallet to read and sign.|Conecta la cartera para leer y firmar.
+The wallet or the contract changed. Review it again.|La cartera o el contrato cambiaron. Revísalo otra vez.
+The wallet account changed.|La cuenta de la cartera cambió.
+The wallet network changed.|La red de la cartera cambió.
+To confirm, type|Para confirmar, escribe
+SEAL|SELLAR
+RETIRE|RETIRAR
+TRANSFER|TRASPASAR
+RENOUNCE|RENUNCIAR
+SWEEP|BARRER
+Connect the wallet first.|Primero conecta la cartera.
+Load a v4 contract first.|Primero carga un contrato v4.
+Load the treasury first.|Primero carga el tesoro.
+The transaction was cancelled or replaced in the wallet.|La transacción se canceló o se reemplazó en la cartera.
+The transaction reverted.|La transacción se revirtió.
+Another transaction is in progress.|Hay otra transacción en curso.
+Load a contract first.|Primero carga un contrato.
+The simulation failed, nothing was sent|La simulación falló, no se envió nada
+The gas estimate failed|Falló el cálculo del gas
+Transaction sent|Transacción enviada
+waiting for the receipt…|esperando el recibo…
+Confirmed in block|Confirmada en el bloque
+Nothing to send.|No hay nada que enviar.
+Stopped by you at step|Parado por ti en el paso
+Stopped at step|Parado en el paso
+done|hechas
+All transactions confirmed|Todas las transacciones confirmadas
+Needs the role|Necesita el rol
+Write a valid contract address.|Escribe una dirección de contrato válida.
+There is no contract at this address on this network.|No hay ningún contrato en esta dirección en esta red.
+This contract is version|Este contrato es la versión
+The v4 console needs a v4 contract: deploy one and migrate from this one (Migration tab).|La consola v4 necesita un contrato v4: despliega uno y migra desde este (pestaña Migración).
+contrato-v4-abi.js did not load.|contrato-v4-abi.js no cargó.
+contrato-v4-codigo.js did not load.|contrato-v4-codigo.js no cargó.
+ethers did not load (vendor/ethers.umd.min.js).|ethers no cargó (vendor/ethers.umd.min.js).
+extension|extensión
+Extension|Extensión
+pending|pendiente
+from|desde
+Only the owner, no other roles yet.|Solo el dueño; aún no hay otros roles.
+Pending owner|Dueño pendiente
+none|ninguno
+Roles of|Roles de
+tables|tablas
+units|unidades
+Limits|Límites
+Configure|Configurar
+Retire|Dar de baja
+Retire table|Dar de baja la tabla
+Retired|De baja
+No tables.|No hay tablas.
+Limits of|Límites de
+Create table|Crear tabla
+Change limits of|Cambiar los límites de
+Count as account|Contar como cuenta
+Counted as account|Contado como cuenta
+Not counted as account|No contado como cuenta
+Export player JSON|Exportar JSON del jugador
+No active invoices.|No hay facturas activas.
+Nothing counted yet. Turn the counter on.|Aún no hay nada contado. Enciende el contador.
+Function|Función
+Arguments (JSON list)|Argumentos (lista JSON)
+Remove call|Quitar llamada
+Add at least one call.|Añade al menos una llamada.
+At most 200 calls per batch.|Como mucho 200 llamadas por lote.
+the arguments must be a JSON list|los argumentos deben ser una lista JSON
+The operation id must be 0x + 64 hex characters (or empty).|El id de operación debe ser 0x + 64 caracteres hexadecimales (o vacío).
+Simulation finished: nothing was sent.|Simulación terminada: no se envió nada.
+Batch of|Lote de
+calls|llamadas
+Batch applied|Lote aplicado
+failed|fallidas
+Write an operation id.|Escribe un id de operación.
+Applied in block|Aplicado en el bloque
+by your wallet|por tu cartera
+Never applied by your wallet.|Tu cartera nunca lo aplicó.
+Write the use (tag).|Escribe el uso (etiqueta).
+Add counts to|Sumar recuentos a
+Standards|Estándares
+Default royalty|Royalty por defecto
+No NFT tables yet.|Aún no hay tablas NFT.
+Approved|Aprobado
+Royalty for that price|Royalty para ese precio
+Collection name and symbol|Nombre y símbolo de la colección
+Percent between 0 and 100|Porcentaje entre 0 y 100
+Choose a table.|Elige una tabla.
+The table must be empty.|La tabla debe estar vacía.
+No empty table to convert. Create a new table first (Tables tab).|No hay ninguna tabla vacía que convertir. Crea antes una tabla nueva (pestaña Tablas).
+Reading the NFT collection and the frozen players…|Leyendo la colección NFT y los jugadores congelados…
+frozen players|jugadores congelados
+NFT collection|colección NFT
+NFT collection and frozen players|colección NFT y jugadores congelados
+not copied: give them again in Roles and ownership|no se copian: vuelve a darlos en Roles y propiedad
+Per invoice = 1 for|Por factura = 1 para
+Old contract (source)|Contrato viejo (origen)
+Invoices ever|Facturas históricas
+Reading tables…|Leyendo tablas…
+Export stopped.|Exportación parada.
+Reading invoices|Leyendo facturas
+Done|Hecho
+the contract was not paused: for an exact snapshot, pause it first.|el contrato no estaba en pausa: para una foto exacta, páusalo antes.
+It is not a v4 export file.|No es un archivo de exportación v4.
+The file is incomplete.|El archivo está incompleto.
+counters|contadores
+reserve ids|reservar ids
+uses|usos
+The file is too big.|El archivo es demasiado grande.
+File from chain|Archivo de la cadena
+contract|contrato
+block|bloque
+Import into this contract|Importar en este contrato
+Old contract as source|Contrato viejo como origen
+First set the old contract as source (step 1).|Primero fija el contrato viejo como origen (paso 1).
+Import from the old contract|Importar desde el contrato viejo
+Import player from the old contract|Importar jugador desde el contrato viejo
+That address is not a v4 treasury.|Esa dirección no es un tesoro v4.
+Free balance|Saldo libre
+Owed (to withdraw)|Adeudado (por retirar)
+Sent in total|Enviado en total
+Shares assigned|Partes asignadas
+Remove partner|Quitar socio
+No partners yet.|Aún no hay socios.
+Share between 0.01 and 100 %|Parte entre 0,01 y 100 %
+Write at least one payment.|Escribe al menos un pago.
+At most 200 payments per transaction.|Como mucho 200 pagos por transacción.
+Line|Línea
+repeated address|dirección repetida
+payments|pagos
+Pay from the free balance|Pagar con el saldo libre
+Allow the treasury to take|Permitir que el tesoro tome
+payments were rejected by the receiver and are kept for it to withdraw.|pagos los rechazó el receptor y se le guardan para que los retire.
+to withdraw|por retirar
+partner|socio
+Compiler|Compilador
+Source (sha-256)|Fuente (sha-256)
+Network|Red
+The ABI and the bytecode come from different builds. Copy both files from build/ again.|El ABI y el bytecode vienen de compilaciones distintas. Copia otra vez los dos archivos desde build/.
+Deploy the extension|Desplegar la extensión
+Deploy the items contract|Desplegar el contrato de objetos
+Deploy the treasury|Desplegar el tesoro
+The deployment reverted.|El despliegue se revirtió.
+Operator role for the relayer|Rol de operador para el relayer
+No transactions from this console yet.|Aún no hay transacciones desde esta consola.
+That account is already the owner.|Esa cuenta ya es la dueña.
+Treasury roles|Roles del tesoro
+Deposit and split among partners|Depositar y repartir entre los socios
+Split the free balance among partners|Repartir el saldo libre entre los socios
+Withdraw what is owed to me|Retirar lo que se me debe
+No role|Sin rol
+On|Encendido
+Off|Apagado
+Rejected by the chain|Rechazada por la cadena
+Connected wallet|Cartera conectada
+Frozen|Congelado
+Not frozen|No congelado
+Freeze player|Congelar jugador
+Unfreeze player|Descongelar jugador
+Transactions counted|Transacciones contadas
+Operations counted|Operaciones contadas
+Uses counted|Usos contados
+NFT tokens|Tokens NFT
+Last slot sequence|Última secuencia de casillas
+Multisends|Envíos múltiples
+Failed (credited)|Fallidos (acreditados)
+Usage counter|Contador de usos
+Sign them one by one|Firmarlas una a una
+Table name|Nombre de la tabla
+Total limit (all players)|Límite total (todos los jugadores)
+Limit per invoice|Límite por factura
+An operator can create tables and raise limits; lowering them or reactivating a retired table needs an admin.|Un operador puede crear tablas y subir límites; bajarlos o reactivar una tabla dada de baja necesita un administrador.
+Maximum invoices per player (0 = no cap)|Máximo de facturas por jugador (0 = sin tope)
+Maximum quantity per player (0 = no cap)|Cantidad máxima por jugador (0 = sin tope)
+Maximum invoices per player|Máximo de facturas por jugador
+Maximum quantity per player|Cantidad máxima por jugador
+NFT only while the table is empty, with 1 per invoice. Player transfer lets owners move their NFT; Soulbound forbids any transfer to another account.|NFT solo mientras la tabla está vacía, con 1 por factura. «Transferencia del jugador» deja a los dueños mover su NFT; «Ligado al jugador» prohíbe cualquier traspaso a otra cuenta.
+Nothing new can be created in this table. What players have can still be spent. Reactivating it needs an admin (Limits).|No se podrá crear nada nuevo en esta tabla. Lo que tienen los jugadores se puede seguir gastando. Reactivarla necesita un administrador (Límites).
+Applies to|Se aplica a
+Token URI = the table URI + id; a table without its own URI uses the base URI + id.|URI del token = la URI de la tabla + id; una tabla sin URI propia usa la URI base + id.
+Base URI|URI base
+Percent (0 to 100, 2 decimals)|Porcentaje (0 a 100, 2 decimales)
+ERC-2981: marketplaces read it; it is information, the contract does not charge it.|ERC-2981: los mercados lo leen; es información, el contrato no lo cobra.
+Table (must be empty)|Tabla (debe estar vacía)
+Players can transfer their tokens|Los jugadores pueden transferir sus tokens
+Soulbound (never leaves the player)|Ligado al jugador (nunca sale de él)
+Repeating is safe: invoices that already exist are skipped.|Repetir es seguro: las facturas que ya existen se saltan.
+Its ids are reserved: new invoices here are born above them, so the two never collide.|Sus ids quedan reservados: las facturas nuevas de aquí nacen por encima, así que nunca chocan.
+After sealing, nothing can ever be imported again into this contract (from a file or from the old contract).|Después de sellar, nunca más se podrá importar nada en este contrato (ni de un archivo ni del contrato viejo).
+What was already credited to it stays for it to withdraw.|Lo que ya se le acreditó sigue ahí para que lo retire.
+This creates a NEW contract. The game keeps using its current one until you change it in Network & RPC.|Esto crea un contrato NUEVO. El juego sigue usando el actual hasta que lo cambies en Red y RPC.
+Every write stops (create, spend, transfer, slots, NFT) until an admin resumes it.|Se detiene toda escritura (crear, gastar, transferir, casillas, NFT) hasta que un administrador lo reanude.
+The new owner must accept it from its own wallet. Until then you are still the owner.|El nuevo dueño debe aceptarlo desde su propia cartera. Hasta entonces sigues siendo el dueño.
+Your wallet will lose its roles on this contract.|Tu cartera perderá sus roles en este contrato.
+This account will lose all its roles.|Esta cuenta perderá todos sus roles.
+An admin can change tables, freeze players and resume the contract.|Un administrador puede cambiar tablas, congelar jugadores y reanudar el contrato.
+You are LOWERING a limit. Invoices above it stay, but nothing new above the new limit.|Estás BAJANDO un límite. Las facturas que lo superan se quedan, pero nada nuevo por encima del límite nuevo.
+Nothing of this player can change (spend, transfer, slots, NFT) until you unfreeze it.|Nada de este jugador podrá cambiar (gastar, transferir, casillas, NFT) hasta que lo descongeles.
+Deposits and payments stop. Withdrawals keep working.|Se detienen los depósitos y los pagos. Los retiros siguen funcionando.
+Operator (multisend)|Operador (envío múltiple)
+Guardian (pause)|Guardián (pausa)
+Value sent|Valor enviado
+Contents|Contenido
+Origin|Procedencia
+Invoices ever in the old contract|Facturas históricas del contrato viejo
+Active invoices there|Facturas activas allí
+Code size|Tamaño del código
+Player transfer|Transferencia del jugador
+No minting|Sin acuñar
+Soulbound|Ligado al jugador
+All tables (base URI)|Todas las tablas (URI base)
+Whole collection|Toda la colección
+Token id|Id del token
+Items contract|Contrato de objetos
+Manual ID|ID manual
+Your wallet does not have the role needed for this.|Tu cartera no tiene el rol necesario para esto.
+Only the owner can do this.|Solo el dueño puede hacer esto.
+The contract is paused.|El contrato está en pausa.
+That table does not exist or is retired.|Esa tabla no existe o está de baja.
+It goes over the table limit.|Supera el límite de la tabla.
+It goes over the per-invoice limit.|Supera el límite por factura.
+There is not enough quantity.|No hay cantidad suficiente.
+The migration is sealed: nothing more can be imported.|La migración está sellada: no se puede importar nada más.
+That player is frozen.|Ese jugador está congelado.
+It goes over the per-player cap of the table.|Supera el tope por jugador de la tabla.
+The player already has the maximum number of invoices of that table.|El jugador ya tiene el máximo de facturas de esa tabla.
+An NFT table must have 1 per invoice.|Una tabla NFT debe tener 1 por factura.
+The NFT flag only changes while the table is empty.|La señal NFT solo cambia mientras la tabla está vacía.
+That operation id was already applied. For a different batch, press «New id».|Ese id de operación ya se aplicó. Para un lote distinto, pulsa «Nuevo id».
+For a different batch, press «New id».|Para un lote distinto, pulsa «Nuevo id».
+The recorded contracts are not on this network any more. Deploy them again.|Los contratos apuntados ya no están en esta red. Vuelve a desplegarlos.
+The invoice is no longer as expected; nothing was applied.|La factura ya no está como se esperaba; no se aplicó nada.
+A batch cannot contain another batch.|Un lote no puede contener otro lote.
+Too many items in one transaction (maximum 200).|Demasiados elementos en una transacción (máximo 200).
+Ownership cannot be renounced.|No se puede renunciar a la propiedad.
+Invalid roles.|Roles no válidos.
+Invalid flags.|Señales no válidas.
+That is not a v4 extension.|Eso no es una extensión v4.
+The partner shares would add up to more than 100 %.|Las partes de los socios sumarían más del 100 %.
+There are already 50 partners.|Ya hay 50 socios.
+That account is not a partner.|Esa cuenta no es socia.
+There is nothing to withdraw.|No hay nada que retirar.
+The free balance is not enough.|El saldo libre no alcanza.
+The amount sent must equal the sum of the payments.|Lo enviado debe ser igual a la suma de los pagos.
+An address is empty.|Hay una dirección vacía.
+An amount is zero.|Hay una cantidad en cero.
+The lists have different lengths.|Las listas tienen largos distintos.
+The limit cannot be zero.|El límite no puede ser cero.
+The per-invoice limit cannot be zero.|El límite por factura no puede ser cero.
+Royalty above 100 %.|Royalty por encima del 100 %.
+That table is paused.|Esa tabla está en pausa.
+That table does not mint anymore.|Esa tabla ya no acuña.
+That table is soulbound.|Esa tabla está ligada al jugador.
+Not the owner nor approved.|No es el dueño ni está aprobado.
+The transfer failed.|La transferencia falló.
+Roles and owners, pause, tables with caps and flags, players and their slots, the on-chain transaction counter (on or off), NFT, batches with an operation id, export and import for a v5, the treasury with partners and multisend, and deployment.|Roles y dueños, pausa, tablas con topes y señales, jugadores y sus casillas, el contador de transacciones en la cadena (encendido o apagado), NFT, lotes con id de operación, exportar e importar para una v5, el tesoro con socios y envío múltiple, y el despliegue.
 `;
   const normalize = value => String(value).replace(/\s+/g, ' ').trim();
   const en = new Map(), es = new Map();

@@ -135,7 +135,10 @@
     ORDEN.forEach(function (id) {
       var k = 'gfs_' + id;
       if (scene.textures.exists(k) || pedidas[k]) return;
-      if (ESPADAS[id].src && cuantas(scene, id) <= 0) return;
+      /* Las espadas nuevas solo si son tuyas; los arcos y bastones, todos
+         (2026-11-29): son pocos y pequeños, y así el PRIMER disparo de otro ya
+         enseña su arco (antes salía solo la flecha). */
+      if (ESPADAS[id].src && !ESPADAS[id].distancia && cuantas(scene, id) <= 0) return;
       pedidas[k] = true;
       scene.load.image(k, iconoDe(id));
       nuevas++;

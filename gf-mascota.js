@@ -44,6 +44,7 @@
   var estado = {
     health: 100, maxHealth: 100, mode: 'passive', alive: true,
     ghost: false, deaths: 0, reviveCost: 30, windowEndsAt: null,
+    freeRevive: false,               // (2026-11-29) el revivir gratis del grupo, si está (solo siendo fantasma)
     regenEveryMs: 0, regenDesde: 0,
     cargado: false
   };
@@ -176,6 +177,8 @@
       estado.deaths       = Number(d.player.deaths) || 0;
       estado.reviveCost   = Number(d.player.reviveCost) || 30;
       estado.windowEndsAt = d.player.windowEndsAt || null;
+      // El servidor solo lo manda siendo fantasma (y si está en un grupo de 2 o más).
+      estado.freeRevive   = !!(d.player.ghost && d.player.freeRevive);
     }
     estado.cargado = true;
     avisar();
@@ -376,9 +379,12 @@
     }).catch(function () { return estado; });
   }
 
-  /** Pagar el revivir. El precio lo pone el servidor, no este archivo. */
-  function revivirJugador() {
-    return api('/api/player/revive', {}).then(function (r) {
+  /** Pagar el revivir. El precio lo pone el servidor, no este archivo.
+      (2026-11-29) Con { grupo: true } se gasta el revivir gratis del grupo (uno al
+      día); el servidor dice si quedaba ('sin_revivir_gratis' si no). */
+  function revivirJugador(opciones) {
+    var cuerpo = (opciones && opciones.grupo) ? { grupo: true } : {};
+    return api('/api/player/revive', cuerpo).then(function (r) {
       if (r.ok) {
         // La vida nueva ANTES de avisar a los oyentes: si no, el vigilante de
         // gf-muerte ve la vida vieja (0) y vuelve a declarar la muerte justo
@@ -389,7 +395,7 @@
         }
         ultimaMuerte = Date.now();      // freno: acaba de revivir
         aplicar(r.datos);
-        return { ok: true, pagado: r.datos && r.datos.paid, stats: st };
+        return { ok: true, pagado: r.datos && r.datos.paid, gratis: !!(r.datos && r.datos.free), stats: st };
       }
       if (r.datos && r.datos.pet) aplicar(r.datos);
       return { ok: false, error: (r.datos && r.datos.error) || 'error',

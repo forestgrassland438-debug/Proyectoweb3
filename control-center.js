@@ -53,6 +53,8 @@
     // (2026-11-19) La cuenta de cada jugador respaldada en el contrato (cuenta-en-cadena.js del servidor).
     { id:'cuenta-cadena', file:'cuenta-cadena.html', name:'Chain backup', icon:'chain', group:'Blockchain', text:'Tutorial, skills, missions, ranking, friends, invites and Lands kept on the contract, plus encrypted private messages, Google sign-in wallets and profiles; compare, restore and recover after a wipe.' },
     { id:'contrato-stats', file:'contrato-stats.html', name:'Contract analytics', icon:'contract', group:'Blockchain', text:'Read invoices, contract activity and gas usage.' },
+    // (2026-11-29) El contrato v4 desde la cartera del administrador: roles, tablas, contadores, NFT, lotes, migración, tesoro y despliegue.
+    { id:'contrato-v4', file:'contrato-v4.html', name:'Contract v4 console', icon:'contract', group:'Blockchain', text:'Roles and owners, pause, tables with caps and flags, players and their slots, the on-chain transaction counter (on or off), NFT, batches with an operation id, export and import for a v5, the treasury with partners and multisend, and deployment.' },
     // (2026-11-10) La red de la cadena: RPC, explorador, contratos y la migración a mainnet.
     { id:'red', file:'red.html', name:'Network & RPC', icon:'network', group:'Blockchain', text:'Change the RPC, explorer and contracts used by the server, the game, the shop, the login and the wallets; test them first, and migrate from testnet to mainnet.' },
     { id:'reporter', file:'reporter.html', name:'Error monitoring', icon:'errors', group:'System', text:'Investigate client errors and relay failures.' }

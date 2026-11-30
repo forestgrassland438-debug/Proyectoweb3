@@ -2364,7 +2364,9 @@
       return;
     }
     var x = m.x, y = m.y;
-    api('/api/monstruos/derrotado', { tipo: m.tipo, n: m.n }).then(function (r) {
+    // (2026-11-29) Dónde cayó: el botín compartido de un grupo de pago sale ahí para los
+    // compañeros (el servidor lo contrasta con la posición que tiene de quien lo mató).
+    api('/api/monstruos/derrotado', { tipo: m.tipo, n: m.n, x: Math.round(x), y: Math.round(y) }).then(function (r) {
       if (!st.vivo) return;
       var d = (r && r.datos) || {};
       if (!r || !r.ok || !d.ok) {
@@ -2549,6 +2551,14 @@
         if (d.motivo === 'sin_espada') { aviso(scene, 'You need a sword in your bag to fight other players.', 'info'); return; }
         if (d.motivo === 'sin_nombre') { if (window.GFSinNombre) window.GFSinNombre.avisar(scene, 'pvp'); return; }
         var ahora = Date.now();
+        // (2026-11-29) Los del mismo grupo (gremios-grupos.js) no se hieren entre ellos.
+        if (d.motivo === 'grupo') {
+          if (ahora - (st.avisoGrupoEn || 0) > 4000) {
+            st.avisoGrupoEn = ahora;
+            aviso(scene, '🤝 You cannot hurt a member of your group.', 'info');
+          }
+          return;
+        }
         if (d.motivo === 'zona' && ahora - st.avisoZonaEn > 4000) {
           st.avisoZonaEn = ahora;
           aviso(scene, '🛡 Only inside the PvP zone (west of the river) can players hit each other.', 'info');

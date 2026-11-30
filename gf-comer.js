@@ -23,7 +23,7 @@
 
   var BEBIDAS = { balde_con_agua: '#8fd8ff', balde_leche: '#fbfbf4' };
   var POCIONES = { pocion_vida: '#ff7a96', pocion_antidoto: '#86f59c' };
-  var TAM = 26;              // px del lado mayor de la comida en la boca
+  var TAM = 30;              // px del lado mayor de la comida en la boca (se ve desde lejos qué es)
   var ENTRA_MS = 170;        // lo que tarda en aparecer
   var BOCADO_MS = 330;       // de un bocado al siguiente
   var SALE_MS = 260;         // lo que tarda en irse
@@ -235,7 +235,9 @@
     conDibujo(scene, item, tipo, function (clave) {
       if (fx.acabado || fx.img || !scene.sys || !scene.sys.isActive()) return;
       var f = scene.textures.getFrame(clave);
-      fx.escala = TAM / Math.max(1, f.width, f.height);
+      // Los iconos pequeños, a escala ENTERA (pixel art nítido); los grandes, reducidos.
+      var k = TAM / Math.max(1, f.width, f.height);
+      fx.escala = k >= 1 ? Math.max(1, Math.round(k)) : k;
       fx.colores = coloresDe(scene, clave);
       fx.img = scene.add.image(sprite.x, sprite.y, clave).setOrigin(0.5, 0.5).setScale(0);
       if (n > 1) {

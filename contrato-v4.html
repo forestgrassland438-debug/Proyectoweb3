@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en" data-admin-suite data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="same-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.grasslandforest.com http://127.0.0.1:8080; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>Grassland Forest · Contract v4 console</title>
+  <link rel="icon" href="./favicon.png">
+  <link rel="stylesheet" href="./admin-suite.css?v=20261020">
+  <link rel="stylesheet" href="./contrato-v4.css?v=22.9.0">
+  <script src="./admin-session.js?v=20261020"></script>
+  <script src="./admin-suite-i18n.js?v=22.9.b715a5501569"></script>
+  <script defer src="./admin-suite.js?v=20261025"></script>
+  <script defer src="./vendor/ethers.umd.min.js"></script>
+  <script defer src="./gf-red.js?v=22.6.39af26bf3483"></script>
+  <script defer src="./contrato-v4-abi.js?v=22.9.0"></script>
+  <script defer src="./contrato-v4.js?v=22.9.0"></script>
+</head>
+<body class="v4">
+  <header class="v4-top">
+    <div class="v4-title">
+      <span class="v4-eyebrow">Blockchain · Contract v4</span>
+      <h1>Contract v4 console</h1>
+      <p class="v4-muted">Roles, tables, players, counters, NFT, batches, migration and the treasury, read and signed from your wallet.</p>
+    </div>
+    <div class="v4-conn" id="v4-conn" aria-live="polite">
+      <div class="v4-conn-row"><span class="v4-dot" id="v4-dot" aria-hidden="true"></span><strong id="v4-conn-state">Wallet not connected</strong></div>
+      <div class="v4-conn-row v4-small" id="v4-conn-detail" data-no-translate></div>
+      <div class="v4-conn-actions">
+        <button class="v4-btn v4-primary" id="v4-connect" type="button">Connect wallet</button>
+        <button class="v4-btn" id="v4-switch" type="button" hidden>Switch network</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="v4-contract-bar" aria-label="Contract in use">
+    <label class="v4-field v4-grow"><span>Contract</span>
+      <select id="v4-source"><option value="server">Server contract</option><option value="custom">Custom address</option></select>
+    </label>
+    <label class="v4-field v4-grow2"><span>Address</span><input id="v4-address" class="v4-mono" maxlength="42" placeholder="0x…" autocomplete="off" spellcheck="false"></label>
+    <button class="v4-btn" id="v4-use" type="button">Use this contract</button>
+    <button class="v4-btn" id="v4-reload" type="button">↻ Reload</button>
+  </section>
+
+  <div class="v4-notice" id="v4-notice" role="status" aria-live="polite" hidden></div>
+
+  <nav class="v4-tabs" id="v4-tabs" role="tablist" aria-label="Console sections">
+    <button type="button" role="tab" data-tab="resumen" class="active" aria-selected="true">Overview</button>
+    <button type="button" role="tab" data-tab="roles" aria-selected="false">Roles &amp; ownership</button>
+    <button type="button" role="tab" data-tab="tablas" aria-selected="false">Tables</button>
+    <button type="button" role="tab" data-tab="jugadores" aria-selected="false">Players</button>
+    <button type="button" role="tab" data-tab="usos" aria-selected="false">Transactions &amp; batches</button>
+    <button type="button" role="tab" data-tab="nft" aria-selected="false">NFT</button>
+    <button type="button" role="tab" data-tab="migracion" aria-selected="false">Migration</button>
+    <button type="button" role="tab" data-tab="tesoro" aria-selected="false">Treasury</button>
+    <button type="button" role="tab" data-tab="desplegar" aria-selected="false">Deploy</button>
+    <button type="button" role="tab" data-tab="actividad" aria-selected="false">Activity</button>
+  </nav>
+
+  <main class="v4-main">
+    <!-- RESUMEN -->
+    <section class="v4-panel" data-panel="resumen" role="tabpanel">
+      <div class="v4-cards" id="v4-cards"></div>
+      <h2 class="v4-h2">Contract statistics</h2>
+      <div class="v4-stats" id="v4-stats"></div>
+      <div class="v4-actions">
+        <button class="v4-btn" type="button" id="v4-pause" data-needs="guardian">⏸ Pause contract</button>
+        <button class="v4-btn" type="button" id="v4-unpause" data-needs="admin">▶ Resume contract</button>
+        <button class="v4-btn" type="button" id="v4-tracking-toggle-1" data-needs="admin">Turn usage counter on</button>
+      </div>
+      <p class="v4-small v4-muted">Pausing stops every write (create, spend, transfer, slots, NFT). Reading and treasury withdrawals keep working. A guardian can pause but only an admin can resume.</p>
+    </section>
+
+    <!-- ROLES -->
+    <section class="v4-panel" data-panel="roles" role="tabpanel" hidden>
+      <div class="v4-two">
+        <div>
+          <h2 class="v4-h2">Accounts with a role</h2>
+          <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>Account</th><th>Roles</th><th></th></tr></thead><tbody id="v4-roles-body"></tbody></table></div>
+          <p class="v4-small v4-muted">Admin = 1 · Operator = 2 · Guardian = 4. The game relayer only needs <b>Operator</b>: it plays (create, spend, transfer, slots, batches) and may create tables or raise limits, but cannot lower them or change flags.</p>
+        </div>
+        <div>
+          <h2 class="v4-h2">Give or change roles</h2>
+          <div class="v4-form">
+            <label class="v4-field"><span>Account</span><input id="v4-role-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+            <div class="v4-checks" id="v4-role-checks">
+              <label><input type="checkbox" value="1"> Admin</label>
+              <label><input type="checkbox" value="2"> Operator</label>
+              <label><input type="checkbox" value="4"> Guardian</label>
+            </div>
+            <button class="v4-btn v4-primary" type="button" id="v4-role-save" data-needs="owner">Save roles</button>
+          </div>
+          <h2 class="v4-h2">Ownership</h2>
+          <dl class="v4-dl" id="v4-owner-info"></dl>
+          <div class="v4-form">
+            <label class="v4-field"><span>New owner</span><input id="v4-owner-new" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+            <div class="v4-actions">
+              <button class="v4-btn" type="button" id="v4-owner-transfer" data-needs="owner">Start ownership transfer</button>
+              <button class="v4-btn" type="button" id="v4-owner-accept">Accept ownership</button>
+              <button class="v4-btn v4-danger" type="button" id="v4-roles-renounce">Renounce my roles</button>
+            </div>
+            <p class="v4-small v4-muted">Ownership moves in two steps (the new owner must accept) and can never be renounced, so the contract is never left without an owner.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TABLAS -->
+    <section class="v4-panel" data-panel="tablas" role="tabpanel" hidden>
+      <div class="v4-toolbar">
+        <label class="v4-field v4-grow"><span>Search tables</span><input id="v4-tipo-search" type="search" placeholder="wood, gold…" autocomplete="off"></label>
+        <button class="v4-btn v4-primary" type="button" id="v4-tipo-new" data-needs="operator">+ New table</button>
+      </div>
+      <p class="v4-small v4-muted" id="v4-tipo-count"></p>
+      <div class="v4-table-wrap"><table class="v4-table v4-table-dense">
+        <thead><tr><th>Table</th><th>Status</th><th>In circulation / limit</th><th>Per invoice</th><th>Invoices</th><th>Burned</th><th>Minted</th><th>Flags</th><th>Per player</th><th>Ops</th><th>Updated</th><th></th></tr></thead>
+        <tbody id="v4-tipo-body"></tbody>
+      </table></div>
+    </section>
+
+    <!-- JUGADORES -->
+    <section class="v4-panel" data-panel="jugadores" role="tabpanel" hidden>
+      <div class="v4-toolbar">
+        <label class="v4-field v4-grow2"><span>Player wallet</span><input id="v4-player-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+        <button class="v4-btn v4-primary" type="button" id="v4-player-load">Look up</button>
+      </div>
+      <div id="v4-player-out" class="v4-player"></div>
+    </section>
+
+    <!-- USOS Y LOTES -->
+    <section class="v4-panel" data-panel="usos" role="tabpanel" hidden>
+      <div class="v4-two">
+        <div>
+          <h2 class="v4-h2">Transaction counter</h2>
+          <div class="v4-switch-row">
+            <span class="v4-chip" id="v4-tracking-state">—</span>
+            <button class="v4-btn" type="button" id="v4-tracking-toggle" data-needs="admin">Turn on</button>
+          </div>
+          <p class="v4-small v4-muted">When it is on, every write adds one to its use (create, spend, transfer, slots, NFT…) inside the contract. A batch counts as one transaction. It costs a little gas per operation, so it starts off.</p>
+          <div class="v4-stats v4-stats-small" id="v4-usage-totals"></div>
+          <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>Use (tag)</th><th>Transactions</th><th>Operations</th><th>Last block</th><th>Last time</th></tr></thead><tbody id="v4-usage-body"></tbody></table></div>
+          <h3 class="v4-h3">Add counts made outside the contract</h3>
+          <div class="v4-form v4-inline">
+            <label class="v4-field"><span>Use (tag)</span><input id="v4-log-tag" maxlength="31" placeholder="shop"></label>
+            <label class="v4-field"><span>Transactions</span><input id="v4-log-txs" inputmode="numeric" placeholder="0"></label>
+            <label class="v4-field"><span>Operations</span><input id="v4-log-ops" inputmode="numeric" placeholder="0"></label>
+            <button class="v4-btn" type="button" id="v4-log-send" data-needs="operator">Add</button>
+          </div>
+        </div>
+        <div>
+          <h2 class="v4-h2">Batch builder</h2>
+          <p class="v4-small v4-muted">Several operations in ONE transaction (one fee). Atomic: all or nothing. With an operation id the batch can be retried safely: it is applied only once.</p>
+          <div id="v4-batch-rows" class="v4-batch-rows"></div>
+          <div class="v4-actions"><button class="v4-btn" type="button" id="v4-batch-add">+ Add call</button></div>
+          <div class="v4-form v4-inline">
+            <label class="v4-check"><input type="checkbox" id="v4-batch-atomic" checked> Atomic</label>
+            <label class="v4-field"><span>Use (tag)</span><input id="v4-batch-tag" maxlength="31" placeholder="batch"></label>
+            <label class="v4-field v4-grow2"><span>Operation id</span><input id="v4-batch-op" class="v4-mono" maxlength="66" spellcheck="false"></label>
+            <button class="v4-btn" type="button" id="v4-batch-newop">New id</button>
+          </div>
+          <div class="v4-actions">
+            <button class="v4-btn" type="button" id="v4-batch-sim">Simulate</button>
+            <button class="v4-btn v4-primary" type="button" id="v4-batch-send">Sign and send batch</button>
+            <button class="v4-btn" type="button" id="v4-batch-check">Was this id applied?</button>
+          </div>
+          <div id="v4-batch-out" class="v4-out" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- NFT -->
+    <section class="v4-panel" data-panel="nft" role="tabpanel" hidden>
+      <div class="v4-two">
+        <div>
+          <h2 class="v4-h2">Collection</h2>
+          <dl class="v4-dl" id="v4-nft-info"></dl>
+          <div class="v4-actions">
+            <button class="v4-btn" type="button" id="v4-nft-collection" data-needs="owner">Name and symbol</button>
+            <button class="v4-btn" type="button" id="v4-nft-uri" data-needs="admin">Metadata URI</button>
+            <button class="v4-btn" type="button" id="v4-nft-royalty" data-needs="admin">Royalties</button>
+            <button class="v4-btn" type="button" id="v4-nft-make" data-needs="admin">Make a table NFT</button>
+          </div>
+          <h3 class="v4-h3">NFT tables</h3>
+          <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>Table</th><th>Tokens</th><th>Flags</th><th>Royalty</th><th>Metadata URI</th></tr></thead><tbody id="v4-nft-tables"></tbody></table></div>
+        </div>
+        <div>
+          <h2 class="v4-h2">Look up a token</h2>
+          <div class="v4-form v4-inline">
+            <label class="v4-field"><span>Token id (= invoice id)</span><input id="v4-nft-id" inputmode="numeric"></label>
+            <label class="v4-field"><span>Sale price (for royalty)</span><input id="v4-nft-price" inputmode="decimal" placeholder="1.0"></label>
+            <button class="v4-btn v4-primary" type="button" id="v4-nft-look">Look up</button>
+          </div>
+          <dl class="v4-dl" id="v4-nft-token"></dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- MIGRACIÓN -->
+    <section class="v4-panel" data-panel="migracion" role="tabpanel" hidden>
+      <dl class="v4-dl v4-dl-wide" id="v4-mig-info"></dl>
+      <div class="v4-two">
+        <div>
+          <h2 class="v4-h2">Export (for a v5 or a backup)</h2>
+          <p class="v4-small v4-muted">Reads everything page by page and downloads one JSON file: tables with flags and caps, active invoices with their slot, counters, accounts, the NFT collection, frozen players and roles.</p>
+          <div class="v4-actions"><button class="v4-btn v4-primary" type="button" id="v4-exp-all">Export everything</button></div>
+          <div class="v4-form v4-inline">
+            <label class="v4-field v4-grow2"><span>Only one player</span><input id="v4-exp-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+            <button class="v4-btn" type="button" id="v4-exp-one">Export player</button>
+          </div>
+          <h2 class="v4-h2">Import a JSON file</h2>
+          <p class="v4-small v4-muted">Into THIS contract, by the owner and before sealing. Invoices that already exist are skipped, so it can be resumed.</p>
+          <div class="v4-form v4-inline">
+            <label class="v4-field v4-grow2"><span>Export file</span><input id="v4-imp-file" type="file" accept="application/json,.json"></label>
+            <label class="v4-field"><span>Invoices per transaction</span><input id="v4-imp-chunk" inputmode="numeric" value="40"></label>
+          </div>
+          <div id="v4-imp-summary" class="v4-out"></div>
+          <div class="v4-actions"><button class="v4-btn v4-primary" type="button" id="v4-imp-run" data-needs="owner" disabled>Import</button></div>
+        </div>
+        <div>
+          <h2 class="v4-h2">From the v2 / v3 contract</h2>
+          <p class="v4-small v4-muted">Without scripts: the v4 reads the old contract and copies each invoice with its table (limits, burned, minted). Repeating is safe.</p>
+          <div class="v4-form">
+            <label class="v4-field"><span>Old contract</span><input id="v4-leg-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+            <div class="v4-actions"><button class="v4-btn" type="button" id="v4-leg-set" data-needs="owner">1 · Set as source (reserves its ids)</button></div>
+            <div class="v4-inline">
+              <label class="v4-field"><span>From id</span><input id="v4-leg-from" inputmode="numeric" value="1"></label>
+              <label class="v4-field"><span>Ids per transaction</span><input id="v4-leg-chunk" inputmode="numeric" value="40"></label>
+            </div>
+            <div class="v4-actions"><button class="v4-btn v4-primary" type="button" id="v4-leg-range" data-needs="owner">2 · Import all invoices</button></div>
+            <div class="v4-inline">
+              <label class="v4-field v4-grow2"><span>Or only one player</span><input id="v4-leg-user" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+              <button class="v4-btn" type="button" id="v4-leg-user-run" data-needs="owner">Import player</button>
+            </div>
+          </div>
+          <h2 class="v4-h2">Seal</h2>
+          <p class="v4-small v4-muted">After sealing, nothing can be imported again. Do it only when the numbers match.</p>
+          <div class="v4-actions"><button class="v4-btn v4-danger" type="button" id="v4-seal" data-needs="owner">Seal migration</button></div>
+        </div>
+      </div>
+      <div class="v4-progress" id="v4-progress" hidden><div class="v4-progress-bar"><i id="v4-progress-fill"></i></div><span id="v4-progress-text"></span><button class="v4-btn" type="button" id="v4-progress-stop">Stop</button></div>
+    </section>
+
+    <!-- TESORO -->
+    <section class="v4-panel" data-panel="tesoro" role="tabpanel" hidden>
+      <div class="v4-toolbar">
+        <label class="v4-field v4-grow2"><span>Treasury v4 address</span><input id="v4-t-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+        <button class="v4-btn" type="button" id="v4-t-use">Use this treasury</button>
+      </div>
+      <div id="v4-t-body" hidden>
+        <div class="v4-stats" id="v4-t-stats"></div>
+        <div class="v4-actions">
+          <button class="v4-btn" type="button" id="v4-t-pause" data-tneeds="guardian">⏸ Pause treasury</button>
+          <button class="v4-btn" type="button" id="v4-t-unpause" data-tneeds="admin">▶ Resume treasury</button>
+          <button class="v4-btn" type="button" id="v4-t-roles" data-tneeds="owner">Roles</button>
+        </div>
+        <div class="v4-two">
+          <div>
+            <h2 class="v4-h2">Partners</h2>
+            <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>Partner</th><th>Share</th><th>Label</th><th>Since</th><th></th></tr></thead><tbody id="v4-t-partners"></tbody></table></div>
+            <div class="v4-form v4-inline">
+              <label class="v4-field v4-grow2"><span>Account</span><input id="v4-tp-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+              <label class="v4-field"><span>Share %</span><input id="v4-tp-share" inputmode="decimal" placeholder="10"></label>
+              <label class="v4-field"><span>Label</span><input id="v4-tp-label" maxlength="64"></label>
+              <button class="v4-btn v4-primary" type="button" id="v4-tp-save" data-tneeds="admin">Add or change</button>
+            </div>
+            <h2 class="v4-h2">Revenue</h2>
+            <div class="v4-form v4-inline">
+              <label class="v4-field"><span>Amount</span><input id="v4-tr-amount" inputmode="decimal" placeholder="0.5"></label>
+              <button class="v4-btn" type="button" id="v4-tr-deposit">Deposit and split</button>
+              <button class="v4-btn" type="button" id="v4-tr-distribute" data-tneeds="admin">Split from free balance</button>
+            </div>
+            <h2 class="v4-h2">What is owed</h2>
+            <div class="v4-form v4-inline">
+              <label class="v4-field v4-grow2"><span>Account</span><input id="v4-to-addr" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+              <button class="v4-btn" type="button" id="v4-to-look">Look up</button>
+              <button class="v4-btn v4-primary" type="button" id="v4-to-withdraw">Withdraw mine</button>
+            </div>
+            <div id="v4-to-out" class="v4-out"></div>
+          </div>
+          <div>
+            <h2 class="v4-h2">Multisend</h2>
+            <p class="v4-small v4-muted">One line per payment: <code>address, amount</code>. Up to 200 per transaction. A wallet that rejects the payment does not stop the others: it is kept for it to withdraw.</p>
+            <label class="v4-field"><span>Payments</span><textarea id="v4-ms-rows" rows="7" class="v4-mono" spellcheck="false" placeholder="0xabc…, 0.25&#10;0xdef…, 1"></textarea></label>
+            <div class="v4-form v4-inline">
+              <label class="v4-field v4-grow2"><span>Token (empty = native coin)</span><input id="v4-ms-token" class="v4-mono" maxlength="42" placeholder="0x… (ERC-20)" spellcheck="false"></label>
+              <label class="v4-field"><span>Pay with</span><select id="v4-ms-from"><option value="wallet">My wallet (sent now)</option><option value="free">Treasury free balance</option></select></label>
+            </div>
+            <div id="v4-ms-summary" class="v4-out"></div>
+            <div class="v4-actions"><button class="v4-btn v4-primary" type="button" id="v4-ms-send">Review and send</button></div>
+            <h2 class="v4-h2">Sweep free balance</h2>
+            <div class="v4-form v4-inline">
+              <label class="v4-field v4-grow2"><span>Send to</span><input id="v4-sw-to" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+              <label class="v4-field"><span>Amount</span><input id="v4-sw-amount" inputmode="decimal"></label>
+              <button class="v4-btn v4-danger" type="button" id="v4-sw-send" data-tneeds="owner">Sweep</button>
+            </div>
+            <p class="v4-small v4-muted">Only the free balance (what is not owed to partners or to failed payments) can ever be swept.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DESPLEGAR -->
+    <section class="v4-panel" data-panel="desplegar" role="tabpanel" hidden>
+      <h2 class="v4-h2">Deploy the v4 contracts</h2>
+      <p class="v4-small v4-muted">Three transactions from your wallet, in this order. The game server keeps using its contract until you change it in <b>Network &amp; RPC</b>.</p>
+      <dl class="v4-dl" id="v4-dep-info"></dl>
+      <div class="v4-form v4-inline">
+        <label class="v4-field v4-grow2"><span>Owner of the new contracts</span><input id="v4-dep-owner" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+      </div>
+      <ol class="v4-steps">
+        <li><button class="v4-btn" type="button" id="v4-dep-ext">1 · Deploy the extension</button> <span class="v4-mono" id="v4-dep-ext-out" data-no-translate></span></li>
+        <li><button class="v4-btn" type="button" id="v4-dep-core">2 · Deploy the items contract</button> <span class="v4-mono" id="v4-dep-core-out" data-no-translate></span></li>
+        <li><button class="v4-btn" type="button" id="v4-dep-tres">3 · Deploy the treasury (optional)</button> <span class="v4-mono" id="v4-dep-tres-out" data-no-translate></span></li>
+        <li>
+          <div class="v4-form v4-inline">
+            <label class="v4-field v4-grow2"><span>Game relayer</span><input id="v4-dep-relayer" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+            <button class="v4-btn" type="button" id="v4-dep-role">4 · Give it the Operator role</button>
+          </div>
+        </li>
+      </ol>
+      <div class="v4-actions"><button class="v4-btn v4-primary" type="button" id="v4-dep-use">Use the new contracts in this console</button></div>
+    </section>
+
+    <!-- ACTIVIDAD -->
+    <section class="v4-panel" data-panel="actividad" role="tabpanel" hidden>
+      <div class="v4-toolbar"><h2 class="v4-h2">Transactions sent from this console</h2><button class="v4-btn" type="button" id="v4-act-clear">Clear list</button></div>
+      <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>When</th><th>What</th><th>Status</th><th>Transaction</th><th>Block</th><th>Gas</th></tr></thead><tbody id="v4-act-body"></tbody></table></div>
+      <p class="v4-small v4-muted">Kept only in this browser. A transaction already sent is never sent twice: if the page closes while waiting, look it up here.</p>
+    </section>
+  </main>
+
+  <dialog class="v4-dialog" id="v4-review">
+    <form method="dialog" class="v4-dialog-body">
+      <span class="v4-eyebrow">Review before signing</span>
+      <h2 id="v4-review-title"></h2>
+      <dl class="v4-dl" id="v4-review-list"></dl>
+      <pre class="v4-pre" id="v4-review-args" data-no-translate></pre>
+      <p class="v4-warn" id="v4-review-danger" hidden></p>
+      <label class="v4-field" id="v4-review-word-wrap" hidden><span id="v4-review-word-label"></span><input id="v4-review-word" autocomplete="off" spellcheck="false"></label>
+      <div class="v4-actions v4-end">
+        <button class="v4-btn" value="cancel" type="submit">Cancel</button>
+        <button class="v4-btn v4-primary" value="ok" id="v4-review-ok" type="submit">Sign and send</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="v4-dialog" id="v4-form-dialog">
+    <form method="dialog" class="v4-dialog-body" id="v4-form-el">
+      <span class="v4-eyebrow" id="v4-form-eyebrow">Contract v4</span>
+      <h2 id="v4-form-title"></h2>
+      <div id="v4-form-fields" class="v4-form"></div>
+      <p class="v4-warn" id="v4-form-error" hidden></p>
+      <div class="v4-actions v4-end">
+        <button class="v4-btn" value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button class="v4-btn v4-primary" value="ok" id="v4-form-ok" type="submit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+  <noscript>This console requires JavaScript. / Esta consola necesita JavaScript.</noscript>
+</body>
+</html>
