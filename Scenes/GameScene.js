@@ -2054,13 +2054,15 @@ showNotification(message, type = 'info') {
 
                 // Si es error 401 (no autorizado), intentar refresh
                 if (response.status === 401) {
-                    console.log(`🔐 Error 401 detectado, intentando refresh...`);
-                    
+                    // (2026-11-30) console.info y no log: renovar la sesión es el camino normal,
+                    // no un fallo, y el reportero de errores recoge todo log que diga "error".
+                    console.info('🔐 401: se renueva la sesión y se reintenta');
+
                     // Intentar obtener el cuerpo del error para mejor diagnóstico
                     let errorBody = {};
                     try {
                         errorBody = await response.json();
-                        console.log('📄 Error body:', errorBody);
+                        console.info('📄 Respuesta del 401:', errorBody);
                     } catch (e) {
                         // No se pudo parsear el error como JSON
                     }
@@ -2109,7 +2111,8 @@ showNotification(message, type = 'info') {
                 }
                 // Si es error 403 (prohibido), puede ser CSRF
                 else if (response.status === 403) {
-                    console.log(`🔐 Error 403 (CSRF posible), obteniendo nuevo token CSRF...`);
+                    // Token CSRF caducado: se pide otro y se reintenta (si eso falla, sí es error).
+                    console.info('🔐 403: se renueva el token CSRF y se reintenta');
                     
                     if (retries < maxRetries) {
                         // Obtener nuevo token CSRF
@@ -2348,10 +2351,11 @@ showNotification(message, type = 'info') {
     // limpiando tiles
 
     
-    if (this.textures.exists('tiles')) {
-      this.textures.remove('tiles');
-      this.textures.remove('tiles2');
-    }
+    // (2026-11-30) Cada una por su cuenta: 'tiles2' no siempre está cuando 'tiles' sí, y
+    // quitarla a ciegas daba "No texture found matching key: tiles2" al entrar al pueblo.
+    ['tiles', 'tiles2'].forEach((clave) => {
+      if (this.textures.exists(clave)) this.textures.remove(clave);
+    });
 
 
 
@@ -16645,6 +16649,7 @@ _setupZoomKeeper() {
       socket._gfAlConectar = () => {
         var esReconexion = socket._huboConexion === true;
         socket._huboConexion = true;
+        socket._gfFallosSeguidos = 0;
         console.log((esReconexion ? '🔁 Socket global RECONECTADO: '
                                   : '✅ Socket global conectado: ') + socket.id);
         /* LA DEUDA DE JOIN VIVE EN EL SOCKET, NO EN LA ESCENA.
@@ -16705,7 +16710,15 @@ _setupZoomKeeper() {
       });
 
       poner('connect_error', (error) => {
-        console.warn('🔌 Error de conexion socket:', error && error.message);
+        /* (2026-11-30) Un intento que no llega ("timeout", un corte de wifi) no es un
+           fallo: Socket.IO reintenta solo y casi siempre vuelve. Se avisa UNA vez, y solo
+           si a los diez intentos seguidos sigue sin conectar; al conectar vuelve a cero. */
+        socket._gfFallosSeguidos = (socket._gfFallosSeguidos || 0) + 1;
+        if (socket._gfFallosSeguidos === 10) {
+          console.warn('🔌 Sin conexión con el servidor tras 10 intentos:', error && error.message);
+        } else {
+          console.info('🔌 Reintentando la conexión:', error && error.message);
+        }
       });
 
       /* RED DE SEGURIDAD.
@@ -24848,7 +24861,8 @@ _cleanupTutorial() {
             // recargarlo: si no, el jugador seguiría jugando con la copia
             // vieja y no vería lo que compró.
             if (resData && resData.inventoryStale) {
-                console.warn('🛡️ El inventario estaba obsoleto — recargando');
+                // (2026-11-30) info: es el camino normal tras una compra, misión o cosecha.
+                console.info('🛡️ El servidor tiene el inventario más nuevo — se recarga');
                 try {
                     /* (2026-11-02) "Camino, se me regresa y sale un aviso." Esta marca la pone
                        también el servidor al entregar una misión, una compra o una cosecha, no

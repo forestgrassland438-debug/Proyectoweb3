@@ -644,7 +644,8 @@ class LoadingScenegame extends Phaser.Scene {
                 if (response.ok) return response;
 
                 if (response.status === 401) {
-                    console.log('🔐 Error 401 detectado, intentando refresh...');
+                    // (2026-11-30) info: renovar la sesión es el camino normal, no un fallo.
+                    console.info('🔐 401: se renueva la sesión y se reintenta');
 
                     let errorBody = {};
                     try { errorBody = await response.json(); } catch (e) { /* noop */ }

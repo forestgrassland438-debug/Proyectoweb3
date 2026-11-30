@@ -1509,8 +1509,10 @@ this.player.on('pointerdown', (pointer) => {
         downArrow: Phaser.Input.Keyboard.KeyCodes.DOWN
       });
 
-  
-  this.anims.create({
+
+  // (2026-11-30) Las animaciones son del JUEGO, no de la escena: al volver a la tienda
+  // (o si GameScene ya las creó) existían y Phaser avisaba "key already exists".
+  if (!this.anims.exists('perro_left')) this.anims.create({
     key: 'perro_left',
     frames: [
         { key: 'perro_izquierda_1' },
@@ -1522,7 +1524,7 @@ this.player.on('pointerdown', (pointer) => {
     repeat: -1
 });
 
-this.anims.create({
+if (!this.anims.exists('perro_right')) this.anims.create({
     key: 'perro_right',
     frames: [
         { key: 'perro_derecha_1' },
@@ -3490,6 +3492,7 @@ handleMouseMovement(delta) {
       socket._gfAlConectar = () => {
         var esReconexion = socket._huboConexion === true;
         socket._huboConexion = true;
+        socket._gfFallosSeguidos = 0;
         console.log((esReconexion ? '🔁 Socket global RECONECTADO: '
                                   : '✅ Socket global conectado: ') + socket.id);
         /* LA DEUDA DE JOIN VIVE EN EL SOCKET, NO EN LA ESCENA.
@@ -3538,7 +3541,14 @@ handleMouseMovement(delta) {
       });
 
       poner('connect_error', (error) => {
-        console.warn('🔌 Error de conexion socket:', error && error.message);
+        /* (2026-11-30) Igual que en GameScene: un intento que no llega no es un fallo,
+           Socket.IO reintenta solo. Se avisa UNA vez, a los diez intentos seguidos. */
+        socket._gfFallosSeguidos = (socket._gfFallosSeguidos || 0) + 1;
+        if (socket._gfFallosSeguidos === 10) {
+          console.warn('🔌 Sin conexión con el servidor tras 10 intentos:', error && error.message);
+        } else {
+          console.info('🔌 Reintentando la conexión:', error && error.message);
+        }
       });
 
       // Vigilante: levanta el socket si se queda parado (volver de suspension,
@@ -11406,7 +11416,8 @@ _cleanupTutorial() {
 
                 // Si es error 401 (no autorizado), intentar refresh
                 if (response.status === 401) {
-                    console.log(`🔐 Error 401 detectado, intentando refresh...`);
+                    // (2026-11-30) info: renovar la sesión es el camino normal, no un fallo.
+                    console.info('🔐 401: se renueva la sesión y se reintenta');
                     
                     // Intentar obtener el cuerpo del error para mejor diagnóstico
                     let errorBody = {};
@@ -11450,7 +11461,8 @@ _cleanupTutorial() {
                 }
                 // Si es error 403 (prohibido), puede ser CSRF
                 else if (response.status === 403) {
-                    console.log(`🔐 Error 403 (CSRF posible), obteniendo nuevo token CSRF...`);
+                    // (2026-11-30) Token CSRF caducado: se pide otro y se reintenta (si eso falla, sí es error).
+                    console.info('🔐 403: se renueva el token CSRF y se reintenta');
                     
                     if (retries < maxRetries) {
                         // Obtener nuevo token CSRF
