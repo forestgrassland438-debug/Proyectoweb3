@@ -134,6 +134,17 @@ code { background: var(--s-raised); padding: 1px 5px; border-radius: 4px; }
 /* Desplegar */
 .v4-steps { display: grid; gap: 12px; padding-left: 20px; }
 .v4-steps li { padding-left: 4px; }
+/* (2026-11-30) Despliegue automático y datos para el backend */
+.v4-auto, .v4-backend { margin: 14px 0; gap: 8px; }
+.v4-auto p, .v4-backend p { margin: 0; }
+.v4-auto-steps { display: grid; gap: 6px; margin: 4px 0 0; padding-left: 22px; }
+.v4-auto-steps:empty { display: none; }
+.v4-auto-steps li { overflow-wrap: anywhere; }
+.v4-auto-steps li[data-state="run"] { font-weight: 600; }
+.v4-auto-steps li[data-state="skip"] { color: var(--s-muted); }
+.v4-backend .v4-pre { max-height: 340px; margin: 0; }
+.v4-next { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+#v4-dep-relayer-hint { margin-top: 2px; }
 
 /* Diálogos */
 .v4-dialog { border: 1px solid var(--s-line); border-radius: 14px; background: var(--s-surface); color: var(--s-text); padding: 0; width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 40px); }

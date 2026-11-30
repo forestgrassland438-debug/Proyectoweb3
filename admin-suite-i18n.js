@@ -2416,6 +2416,69 @@ The operation id must be 0x + 64 hex characters (or empty).|El id de operación 
 Simulation finished: nothing was sent.|Simulación terminada: no se envió nada.
 Batch of|Lote de
 calls|llamadas
+call|llamada
+table|tabla
+invoice|factura
+account|cuenta
+frozen player|jugador congelado
+player with activity|jugador con actividad
+use|uso
+Deployed. From the owner wallet, give the relayer the Operator role and turn on the counters (Roles & ownership, Transactions & batches).|Desplegado. Desde la cartera del dueño, da al relayer el rol de operador y enciende los contadores (Roles y propiedad, Transacciones y lotes).
+To do|Por hacer
+Your wallet signs and pays every step. The game server keeps using its current contract until the backend is changed with the data shown at the end.|Tu cartera firma y paga cada paso. El servidor del juego sigue con su contrato actual hasta que se cambie el backend con los datos que salen al final.
+Read from the game server.|Leído del servidor del juego.
+Automatic deployment|Despliegue automático
+One review, then the wallet asks you to sign each step in turn. If a step fails or the page closes, press the button again: what is already done is not repeated.|Una sola revisión; luego la cartera te pide firmar cada paso por orden. Si un paso falla o se cierra la página, vuelve a pulsar el botón: lo que ya está hecho no se repite.
+Usage counters on|Contadores de uso encendidos
+Record of each transaction with its real player|Registro de cada transacción con su jugador real
+The record costs about 23,000 gas more per transaction. Both can be turned off later in Transactions & batches.|El registro cuesta unos 23 000 de gas más por transacción. Los dos se pueden apagar luego en Transacciones y lotes.
+Deploy everything|Desplegar todo
+Start a new deployment|Empezar un despliegue nuevo
+Data for the backend|Datos para el backend
+Copy it and paste it in the chat with Claude to update the server. It has no secrets: only public addresses and numbers.|Cópialo y pégalo en el chat con Claude para actualizar el servidor. No lleva secretos: solo direcciones públicas y números.
+Copy the data|Copiar los datos
+Download as JSON|Descargar en JSON
+Download the ABIs|Descargar los ABI
+Before the game uses the new contract:|Antes de que el juego use el contrato nuevo:
+Migration: import the tables and invoices of the current contract, check the totals and seal.|Migración: importa las tablas y las facturas del contrato actual, comprueba los totales y sella.
+Paste the data in the chat: the server gets the new address, ABI and .env.|Pega los datos en el chat: el servidor recibe la dirección nueva, el ABI y el .env.
+Change the items contract in Network & RPC of the control center (it wins over the .env) and restart the server.|Cambia el contrato de objetos en Red y RPC del centro de control (manda sobre el .env) y reinicia el servidor.
+Step by step|Paso a paso
+4 · Give the relayer the Operator role|4 · Dar al relayer el rol de operador
+Deploy everything on|Desplegar todo en
+Already done|Ya estaba hecho
+Skipped|Omitido
+Did not finish|No terminó
+Turn on the usage counters|Encender los contadores de uso
+Turn on the record of each transaction|Encender el registro de cada transacción
+Switch the wallet to|Cambia la cartera a
+and press the button again.|y vuelve a pulsar el botón.
+Network switched. Press the button again to deploy.|Red cambiada. Vuelve a pulsar el botón para desplegar.
+Everything is already deployed and configured on this network.|Todo está ya desplegado y configurado en esta red.
+This creates NEW contracts. The game keeps using its current one until the backend is changed.|Esto crea contratos NUEVOS. El juego sigue con el actual hasta que se cambie el backend.
+The owner is another wallet: the relayer role and the counters have to be signed from it.|El dueño es otra cartera: el rol del relayer y los contadores hay que firmarlos desde ella.
+The wallet balance may not be enough for everything.|Puede que el saldo de la cartera no alcance para todo.
+This network is not a test network.|Esta red no es de pruebas.
+To deploy|Por desplegar
+Already deployed|Ya desplegado
+Then|Después
+Estimated gas|Gas estimado
+Estimated cost|Coste estimado
+Wallet balance|Saldo de la cartera
+DEPLOY|DESPLEGAR
+only the owner can sign it|solo puede firmarlo el dueño
+Stopped|Parado
+Press the button again to continue from there.|Vuelve a pulsar el botón para seguir desde ahí.
+Deployment finished. The console now uses the new contracts. Copy the data for the backend below.|Despliegue terminado. La consola ya usa los contratos nuevos. Copia abajo los datos para el backend.
+The console forgets these addresses; nothing changes on the chain. The next deployment creates new contracts.|La consola olvida estas direcciones; en la cadena no cambia nada. El próximo despliegue crea contratos nuevos.
+Forget them|Olvidarlas
+v4 contracts · data for the backend|contratos v4 · datos para el backend
+chain|cadena
+No secrets: only public addresses and numbers.|Sin secretos: solo direcciones públicas y números.
+Copied. Paste it in the chat with Claude.|Copiado. Pégalo en el chat con Claude.
+The browser did not let the page copy. The text is selected: press Ctrl+C.|El navegador no dejó copiar a la página. El texto está seleccionado: pulsa Ctrl+C.
+The relayer already has the Operator role.|El relayer ya tiene el rol de operador.
+Failed calls|Llamadas fallidas
 Batch applied|Lote aplicado
 failed|fallidas
 Write an operation id.|Escribe un id de operación.
@@ -2525,6 +2588,38 @@ Nothing new can be created in this table. What players have can still be spent. 
 Applies to|Se aplica a
 Token URI = the table URI + id; a table without its own URI uses the base URI + id.|URI del token = la URI de la tabla + id; una tabla sin URI propia usa la URI base + id.
 Base URI|URI base
+Record of each transaction|Registro de cada transacción
+With the record on, every counted transaction also stores in the contract who it was for: the real player, even when the game relayer signs it (one storage word, about 23,000 gas more per transaction). Each player's totals are kept anyway while the counter is on.|Con el registro encendido, cada transacción contada guarda también en el contrato para quién fue: el jugador de verdad, aunque la firme el relayer del juego (una palabra de almacenamiento, unos 23 000 de gas más por transacción). Lo de cada jugador se cuenta igual mientras el contador esté encendido.
+Latest transactions and their real player|Últimas transacciones y su jugador real
+Newer|Más recientes
+Older|Más antiguas
+No.|Nº
+Signed by|Firmó
+Game (no player)|Juego (sin jugador)
+Another account (relayer)|Otra cuenta (relayer)
+The player|El propio jugador
+Several players|Varios jugadores
+counted without a record (record off, or added with logUsage)|contada sin registro (registro apagado, o sumada con logUsage)
+No transactions counted yet.|Aún no hay transacciones contadas.
+of|de
+Record on|Registro encendido
+Record off|Registro apagado
+Turn the record on|Encender el registro
+Turn the record off|Apagar el registro
+On (counter off)|Encendido (contador apagado)
+On behalf of (player, optional)|A nombre de (jugador, opcional)
+Transactions as player|Transacciones como jugador
+Operations as player|Operaciones como jugador
+First block|Primer bloque
+Show their transactions|Ver sus transacciones
+Their transactions (the latest first)|Sus transacciones (las últimas primero)
+No transactions in their name.|Ninguna transacción a su nombre.
+Searching blocks|Buscando bloques
+Find the transaction|Buscar la transacción
+Not found in that block.|No está en ese bloque.
+players with activity|jugadores con actividad
+Reading what each player did…|Leyendo lo que hizo cada jugador…
+Each counted transaction will store its real player in the contract: about 23,000 gas more per transaction. It only writes while the usage counter is on.|Cada transacción contada guardará en el contrato su jugador real: unos 23 000 de gas más por transacción. Solo escribe mientras el contador de usos esté encendido.
 Percent (0 to 100, 2 decimals)|Porcentaje (0 a 100, 2 decimales)
 ERC-2981: marketplaces read it; it is information, the contract does not charge it.|ERC-2981: los mercados lo leen; es información, el contrato no lo cobra.
 Table (must be empty)|Tabla (debe estar vacía)

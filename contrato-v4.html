@@ -9,14 +9,14 @@
   <title>Grassland Forest · Contract v4 console</title>
   <link rel="icon" href="./favicon.png">
   <link rel="stylesheet" href="./admin-suite.css?v=20261020">
-  <link rel="stylesheet" href="./contrato-v4.css?v=22.9.0">
+  <link rel="stylesheet" href="./contrato-v4.css?v=22.9.11fef53ce6b3">
   <script src="./admin-session.js?v=20261020"></script>
-  <script src="./admin-suite-i18n.js?v=22.9.b715a5501569"></script>
+  <script src="./admin-suite-i18n.js?v=22.9.51adf87b1b4c"></script>
   <script defer src="./admin-suite.js?v=20261025"></script>
   <script defer src="./vendor/ethers.umd.min.js"></script>
   <script defer src="./gf-red.js?v=22.6.39af26bf3483"></script>
-  <script defer src="./contrato-v4-abi.js?v=22.9.0"></script>
-  <script defer src="./contrato-v4.js?v=22.9.0"></script>
+  <script defer src="./contrato-v4-abi.js?v=22.9.6a63ac2841f5"></script>
+  <script defer src="./contrato-v4.js?v=22.9.a5a8e20c1ff4"></script>
 </head>
 <body class="v4">
   <header class="v4-top">
@@ -139,6 +139,12 @@
             <button class="v4-btn" type="button" id="v4-tracking-toggle" data-needs="admin">Turn on</button>
           </div>
           <p class="v4-small v4-muted">When it is on, every write adds one to its use (create, spend, transfer, slots, NFT…) inside the contract. A batch counts as one transaction. It costs a little gas per operation, so it starts off.</p>
+          <div class="v4-switch-row">
+            <span class="v4-chip" id="v4-txlog-state">—</span>
+            <button class="v4-btn" type="button" id="v4-txlog-toggle" data-needs="admin">Turn on</button>
+            <span class="v4-small">Record of each transaction</span>
+          </div>
+          <p class="v4-small v4-muted">With the record on, every counted transaction also stores in the contract who it was for: the real player, even when the game relayer signs it (one storage word, about 23,000 gas more per transaction). Each player's totals are kept anyway while the counter is on.</p>
           <div class="v4-stats v4-stats-small" id="v4-usage-totals"></div>
           <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>Use (tag)</th><th>Transactions</th><th>Operations</th><th>Last block</th><th>Last time</th></tr></thead><tbody id="v4-usage-body"></tbody></table></div>
           <h3 class="v4-h3">Add counts made outside the contract</h3>
@@ -159,6 +165,7 @@
             <label class="v4-field"><span>Use (tag)</span><input id="v4-batch-tag" maxlength="31" placeholder="batch"></label>
             <label class="v4-field v4-grow2"><span>Operation id</span><input id="v4-batch-op" class="v4-mono" maxlength="66" spellcheck="false"></label>
             <button class="v4-btn" type="button" id="v4-batch-newop">New id</button>
+            <label class="v4-field v4-grow2"><span>On behalf of (player, optional)</span><input id="v4-batch-for" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
           </div>
           <div class="v4-actions">
             <button class="v4-btn" type="button" id="v4-batch-sim">Simulate</button>
@@ -168,6 +175,14 @@
           <div id="v4-batch-out" class="v4-out" aria-live="polite"></div>
         </div>
       </div>
+      <div class="v4-toolbar v4-txlog-bar">
+        <h2 class="v4-h2">Latest transactions and their real player</h2>
+        <span class="v4-small v4-muted" id="v4-txlog-range"></span>
+        <button class="v4-btn" type="button" id="v4-txlog-newer">Newer</button>
+        <button class="v4-btn" type="button" id="v4-txlog-older">Older</button>
+        <button class="v4-btn" type="button" id="v4-txlog-reload" aria-label="Reload">↻</button>
+      </div>
+      <div class="v4-table-wrap"><table class="v4-table"><thead><tr><th>No.</th><th>Player</th><th>Use (tag)</th><th>Ops</th><th>Block</th><th>Signed by</th><th>Transaction</th></tr></thead><tbody id="v4-txlog-body"></tbody></table></div>
     </section>
 
     <!-- NFT -->
@@ -304,23 +319,55 @@
     <!-- DESPLEGAR -->
     <section class="v4-panel" data-panel="desplegar" role="tabpanel" hidden>
       <h2 class="v4-h2">Deploy the v4 contracts</h2>
-      <p class="v4-small v4-muted">Three transactions from your wallet, in this order. The game server keeps using its contract until you change it in <b>Network &amp; RPC</b>.</p>
+      <p class="v4-small v4-muted">Your wallet signs and pays every step. The game server keeps using its current contract until the backend is changed with the data shown at the end.</p>
       <dl class="v4-dl" id="v4-dep-info"></dl>
       <div class="v4-form v4-inline">
         <label class="v4-field v4-grow2"><span>Owner of the new contracts</span><input id="v4-dep-owner" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
+        <label class="v4-field v4-grow2"><span>Game relayer</span><input id="v4-dep-relayer" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"><small class="v4-small v4-muted" id="v4-dep-relayer-hint" hidden>Read from the game server.</small></label>
       </div>
+
+      <div class="v4-card v4-auto">
+        <strong id="v4-auto-title">Automatic deployment</strong>
+        <p class="v4-small v4-muted">One review, then the wallet asks you to sign each step in turn. If a step fails or the page closes, press the button again: what is already done is not repeated.</p>
+        <div class="v4-checks">
+          <label><input type="checkbox" id="v4-auto-tres" checked> Deploy the treasury</label>
+          <label><input type="checkbox" id="v4-auto-role" checked> Operator role for the relayer</label>
+          <label><input type="checkbox" id="v4-auto-track" checked> Usage counters on</label>
+          <label><input type="checkbox" id="v4-auto-txlog" checked> Record of each transaction with its real player</label>
+        </div>
+        <p class="v4-small v4-muted">The record costs about 23,000 gas more per transaction. Both can be turned off later in Transactions &amp; batches.</p>
+        <ol class="v4-auto-steps" id="v4-auto-steps"></ol>
+        <div class="v4-actions">
+          <button class="v4-btn v4-primary" type="button" id="v4-auto-go">Deploy everything</button>
+          <button class="v4-btn" type="button" id="v4-auto-reset">Start a new deployment</button>
+        </div>
+      </div>
+
+      <div class="v4-card v4-backend" id="v4-backend" hidden>
+        <strong>Data for the backend</strong>
+        <p class="v4-small v4-muted">Copy it and paste it in the chat with Claude to update the server. It has no secrets: only public addresses and numbers.</p>
+        <pre class="v4-pre" id="v4-backend-data" data-no-translate tabindex="0"></pre>
+        <div class="v4-actions">
+          <button class="v4-btn v4-primary" type="button" id="v4-backend-copy">Copy the data</button>
+          <button class="v4-btn" type="button" id="v4-backend-json">Download as JSON</button>
+          <button class="v4-btn" type="button" id="v4-backend-abi">Download the ABIs</button>
+        </div>
+        <span class="v4-small v4-muted">Before the game uses the new contract:</span>
+        <ol class="v4-small v4-next">
+          <li>Migration: import the tables and invoices of the current contract, check the totals and seal.</li>
+          <li>Paste the data in the chat: the server gets the new address, ABI and .env.</li>
+          <li>Change the items contract in Network &amp; RPC of the control center (it wins over the .env) and restart the server.</li>
+        </ol>
+      </div>
+
+      <h3 class="v4-h3">Step by step</h3>
       <ol class="v4-steps">
         <li><button class="v4-btn" type="button" id="v4-dep-ext">1 · Deploy the extension</button> <span class="v4-mono" id="v4-dep-ext-out" data-no-translate></span></li>
         <li><button class="v4-btn" type="button" id="v4-dep-core">2 · Deploy the items contract</button> <span class="v4-mono" id="v4-dep-core-out" data-no-translate></span></li>
         <li><button class="v4-btn" type="button" id="v4-dep-tres">3 · Deploy the treasury (optional)</button> <span class="v4-mono" id="v4-dep-tres-out" data-no-translate></span></li>
-        <li>
-          <div class="v4-form v4-inline">
-            <label class="v4-field v4-grow2"><span>Game relayer</span><input id="v4-dep-relayer" class="v4-mono" maxlength="42" placeholder="0x…" spellcheck="false"></label>
-            <button class="v4-btn" type="button" id="v4-dep-role">4 · Give it the Operator role</button>
-          </div>
-        </li>
+        <li><button class="v4-btn" type="button" id="v4-dep-role">4 · Give the relayer the Operator role</button></li>
       </ol>
-      <div class="v4-actions"><button class="v4-btn v4-primary" type="button" id="v4-dep-use">Use the new contracts in this console</button></div>
+      <div class="v4-actions"><button class="v4-btn" type="button" id="v4-dep-use">Use the new contracts in this console</button></div>
     </section>
 
     <!-- ACTIVIDAD -->

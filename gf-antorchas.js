@@ -94,7 +94,9 @@
       scene.load.once('complete', completo);
       scene.events.once('shutdown', apagar);
       scene.events.once('destroy', apagar);
-      reloj = setTimeout(completo, 8000);
+      // (2026-11-30) 90 s y no 8: el atlas entra en la MISMA cola que los trozos del mapa,
+      // y en una red lenta esa cola tarda más de 8 s. Lento no es que falte el dibujo.
+      reloj = setTimeout(completo, 90000);
       scene.load.start();
     });
   }
@@ -296,13 +298,23 @@
     var st = { scene: scene, zona: zona, mapa: {}, pendientes: {}, arte: false, vivo: true, desfase: 0,
                ultimaVista: 0, ultimoSocket: 0, ultimaCarga: 0, socket: null, oyentes: null, poniendo: false };
     scene.__gfAntorchas = st;
-    texturas(scene).then(function (ok) {
-      if (!st.vivo) return;
-      st.arte = !!ok;
-      if (!ok) { console.warn('[antorchas] falta Game/Objetos/antorcha/antorcha_suelo'); return; }
-      Object.keys(st.pendientes).forEach(function (id) { crear(st, st.pendientes[id]); });
-      st.pendientes = {};
-    });
+    /* (2026-11-30) Un primer intento que no trae el dibujo (un corte de red, o la cola de
+       otra escena que aún lo está bajando) no es un fallo: se prueba otra vez a los 5 s.
+       Solo si el segundo tampoco lo trae se avisa, y con el motivo de verdad. */
+    var intentar = function (n) {
+      texturas(scene).then(function (ok) {
+        if (!st.vivo) return;
+        st.arte = !!ok;
+        if (!ok) {
+          if (n < 1) { st.reintento = setTimeout(function () { st.reintento = null; if (st.vivo) intentar(n + 1); }, 5000); return; }
+          console.warn('[antorchas] no se pudo cargar Game/Objetos/antorcha/antorcha_suelo');
+          return;
+        }
+        Object.keys(st.pendientes).forEach(function (id) { crear(st, st.pendientes[id]); });
+        st.pendientes = {};
+      });
+    };
+    intentar(0);
     st.onUpdate = function (t) { if (st.vivo) actualizar(st, t); };
     scene.events.on('update', st.onUpdate);
     st.onClic = function (pointer) { if (st.vivo) alClic(st, pointer); };
@@ -330,6 +342,7 @@
     var st = scene && scene.__gfAntorchas;
     if (!st) return;
     st.vivo = false;
+    if (st.reintento) { clearTimeout(st.reintento); st.reintento = null; }
     scene.__gfAntorchas = null;
     scene.events.off('update', st.onUpdate);
     scene.events.off('shutdown', st.onApagar);

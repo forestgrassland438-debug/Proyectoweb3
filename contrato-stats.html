@@ -270,7 +270,7 @@ a { color: var(--sky); }
     </div>
     <div class="dos" style="margin-top:14px">
       <div class="panel tabla-wrap"><table>
-        <thead><tr><th>Cuentas más activas</th><th class="num">Eventos</th></tr></thead>
+        <thead><tr><th title="Cada transacción cuenta una vez para su jugador real, no para quien la firmó">Jugadores más activos</th><th class="num">Tx</th></tr></thead>
         <tbody id="tbTopCuentas"></tbody>
       </table></div>
       <div class="panel tabla-wrap"><table>
@@ -284,7 +284,7 @@ a { color: var(--sky); }
         <tbody id="tbGas"></tbody>
       </table></div>
       <div class="panel tabla-wrap" style="max-height:340px"><table>
-        <thead><tr><th>Bloque</th><th>Evento</th><th>Detalle</th><th>Tx</th></tr></thead>
+        <thead><tr><th>Bloque</th><th>Evento</th><th>Detalle</th><th title="De quién era la transacción, aunque la firmara el relayer">Jugador</th><th title="La cartera que firmó y pagó el gas">Firmó</th><th>Tx</th></tr></thead>
         <tbody id="tbUltimos"></tbody>
       </table></div>
     </div>
@@ -379,7 +379,9 @@ a { color: var(--sky); }
     'event InvoiceMigrated(uint256 indexed id, address indexed owner, string tipo, uint256 cantidad)',
     'event MigrationSealed()',
     'event InvoiceSlotSet(uint256 indexed id, address indexed owner, uint32 slot)',
-    'event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)'
+    'event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)',
+    // (2026-11-30) Contrato v4: cada tx contada dice para qué jugador era (el relayer firma casi todas).
+    'event UsageRecorded(bytes32 indexed tag, uint64 indexed txNumber, address indexed user, address by, uint64 ops)'
   ];
 
   // Cómo se pinta cada evento en la gráfica y en la lista.
@@ -826,18 +828,27 @@ a { color: var(--sky); }
         return t0 + (t1 - t0) * (bn - desdeN) / (ultimoN - desdeN);
       };
       var eventos = r.logs.map(parsear).filter(Boolean);
+      // El jugador de verdad de cada tx (el relayer firma casi todas). UsageRecorded no es un
+      // evento de objetos: solo dice de quién era la tx, así que no se cuenta ni se dibuja.
+      var jugadorTx = jugadoresDeTx(eventos);
+      eventos = eventos.filter(function (ev) { return ev.nombre !== 'UsageRecorded'; });
+      // Recibos y dueños que faltan, de los 60 últimos eventos: la columna «Firmó», la tabla del
+      // gas y los jugadores de aumentos y gastos (que no dicen de quién es la factura).
+      var ultimos = eventos.slice(-60).reverse();
+      var hashes = [];
+      ultimos.forEach(function (ev) { if (hashes.indexOf(ev.log.transactionHash) < 0) hashes.push(ev.log.transactionHash); });
+      var recibos = await medirGas(hashes);
+      await completarDuenos(ultimos, jugadorTx);
 
       // Nombre de cada tabla por su hash (InvoiceCreated lleva `tipo` indexado).
       var porHash = new Map();
       TABLAS_JUEGO.concat(Array.from(estado.extraTablas)).forEach(function (t) { porHash.set(E.id(t), t); });
 
-      var conteo = {}, cuentas = new Map(), tablas = new Map(), txs = new Set();
+      var conteo = {}, tablas = new Map(), txs = new Set();
       eventos.forEach(function (ev) {
         var k = EVENTOS[ev.nombre] ? ev.nombre : 'otros';
         conteo[k] = (conteo[k] || 0) + 1;
         txs.add(ev.log.transactionHash);
-        var quien = ev.args && (ev.args.owner || ev.args.from || null);
-        if (quien) { quien = E.getAddress(quien); cuentas.set(quien, (cuentas.get(quien) || 0) + 1); }
         if (ev.nombre === 'InvoiceCreated') {
           var tHash = ev.log.topics[3];
           var nom = porHash.get(tHash) || ('tabla ' + corta(tHash));
@@ -850,6 +861,10 @@ a { color: var(--sky); }
       var minutos = Math.max(1, (t1 - t0) / 60);
       kpi(K, 'Eventos', num(eventos.length), { pie: r.cortado ? 'cortado a 60.000: ventana demasiado grande' : '≈ ' + (eventos.length / minutos).toFixed(2) + ' por minuto' });
       kpi(K, 'Transacciones', num(txs.size));
+      // Cada tx cuenta una vez para su jugador real (no para el relayer que la firma).
+      var cuentas = new Map();
+      jugadorTx.forEach(function (j) { if (j.quien) cuentas.set(j.quien, (cuentas.get(j.quien) || 0) + 1); });
+      kpi(K, 'Jugadores', num(cuentas.size), { pie: 'dueños de las tx, no quien las firmó' });
       ['InvoiceCreated', 'InvoiceQuantityDecreased', 'InvoiceQuantityIncreased', 'InvoiceTransferred', 'InvoiceDeleted', 'InvoiceSlotSet'].forEach(function (n) {
         kpi(K, EVENTOS[n].nombre + 's', num(conteo[n] || 0));
       });
@@ -887,22 +902,34 @@ a { color: var(--sky); }
       });
       if (!tablas.size) vacio(tb2, 3);
 
-      // Últimos eventos
+      // Últimos eventos, con el jugador de cada tx y la cartera que la firmó.
       var tb3 = $('tbUltimos'); tb3.textContent = '';
-      eventos.slice(-60).reverse().forEach(function (ev) {
+      ultimos.forEach(function (ev) {
         var tr = el('tr');
         celda(tr, num(ev.log.blockNumber), 'mono');
         celda(tr, EVENTOS[ev.nombre] ? EVENTOS[ev.nombre].nombre : ev.nombre);
         celda(tr, detalle(ev, porHash), 'mono');
+        var j = jugadorTx.get(ev.log.transactionHash);
+        var cj = celda(tr, '');
+        if (j && j.quien) cj.appendChild(enlaceCuenta(j.quien));
+        else cj.appendChild(el('span', 'dim', j ? 'juego (sin jugador)' : '—'));
+        var rc = recibos.get(ev.log.transactionHash), cf = celda(tr, '');
+        if (rc && rc.from) {
+          var firma = E.getAddress(rc.from);
+          if (j && j.quien === firma) cf.appendChild(el('span', 'dim', 'el jugador'));
+          else {
+            cf.appendChild(enlaceCuenta(firma));
+            if (estado.admins.get(firma) || firma === estado.owner) cf.appendChild(el('span', 'dim', ' (admin)'));
+          }
+        } else cf.appendChild(el('span', 'dim', '—'));
         var c = celda(tr, ''); c.appendChild(enlaceTx(ev.log.transactionHash));
         tb3.appendChild(tr);
       });
-      if (!eventos.length) vacio(tb3, 4);
+      if (!eventos.length) vacio(tb3, 6);
 
       $('notaActividad').textContent = 'Del ' + cuando(t0) + ' al ' + cuando(t1) + ' · bloques ' + num(desdeN) + '–' + num(ultimoN) +
         '. Las horas son aproximadas (se interpolan entre bloques).';
 
-      await medirGas(Array.from(txs).slice(-40));
     } catch (e) {
       progreso('progActividad', null);
       $('notaActividad').textContent = 'No se pudo leer la actividad: ' + ((e && (e.shortMessage || e.message)) || e);
@@ -930,13 +957,16 @@ a { color: var(--sky); }
     }
   }
 
+  /** Quién paga el gas (la cartera que firma) y los recibos por hash, para la columna «Firmó». */
   async function medirGas(hashes) {
     var tb = $('tbGas'); tb.textContent = '';
-    if (!hashes.length) { vacio(tb, 4); return; }
+    var porHash = new Map();
+    if (!hashes.length) { vacio(tb, 4); return porHash; }
     var recibos = await enTandas(hashes, 6, function (h) { return lector.getTransactionReceipt(h); });
     var porQuien = new Map();
-    recibos.forEach(function (r) {
+    recibos.forEach(function (r, i) {
       if (!r || r.error || !r.from) return;
+      porHash.set(hashes[i], r);
       var q = E.getAddress(r.from);
       var d = porQuien.get(q) || { n: 0, gas: 0n, coste: 0n };
       d.n++; d.gas += BigInt(r.gasUsed); d.coste += BigInt(r.gasUsed) * BigInt(r.gasPrice || r.effectiveGasPrice || 0);
@@ -950,6 +980,47 @@ a { color: var(--sky); }
       tb.appendChild(tr);
     });
     if (!porQuien.size) vacio(tb, 4);
+    return porHash;
+  }
+
+  /* (2026-11-30) De quién era cada tx, que no es quien la firmó: el relayer del juego firma
+     casi todas. El contrato v4 lo dice en UsageRecorded (user = el jugador, by = quien firmó;
+     user 0 = ajuste del juego sin jugador). En los contratos de antes, el dueño de lo que
+     toca: owner de la factura creada o con casilla, o from de la transferida. */
+  function jugadoresDeTx(eventos) {
+    var m = new Map();
+    eventos.forEach(function (ev) {
+      if (ev.nombre !== 'UsageRecorded') return;
+      var u = ev.args.user;
+      m.set(ev.log.transactionHash, { quien: u && u !== E.ZeroAddress ? E.getAddress(u) : '', fuente: 'contrato' });
+    });
+    eventos.forEach(function (ev) {
+      var h = ev.log.transactionHash, a = ev.args || {};
+      if (m.has(h) || ev.nombre === 'UsageRecorded') return;
+      var q = a.owner || a.from;
+      if (q) m.set(h, { quien: E.getAddress(q), fuente: 'evento' });
+    });
+    return m;
+  }
+  /** Aumentos, gastos y borrados no dicen de quién es la factura: se lee (una vez por id). */
+  async function completarDuenos(evs, jugadorTx) {
+    var falta = new Map();
+    evs.forEach(function (ev) {
+      var h = ev.log.transactionHash, a = ev.args || {};
+      if (jugadorTx.has(h)) return;
+      var id = a.id != null ? a.id : a.fromId;
+      if (id == null) return;
+      var k = String(id);
+      if (!falta.has(k)) falta.set(k, []);
+      falta.get(k).push(h);
+    });
+    var ids = Array.from(falta.keys());
+    if (!ids.length || !contrato) return;
+    var res = await enTandas(ids, 6, function (id) { return contrato.getInvoice(id); });
+    res.forEach(function (inv, i) {
+      if (!inv || inv.error || !inv.owner || inv.owner === E.ZeroAddress) return;
+      falta.get(ids[i]).forEach(function (h) { if (!jugadorTx.has(h)) jugadorTx.set(h, { quien: E.getAddress(inv.owner), fuente: 'factura' }); });
+    });
   }
 
   function color(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#888'; }

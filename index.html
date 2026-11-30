@@ -114,7 +114,7 @@
   <!-- Los demas a los 5 minutos quietos se ocultan (2026-10-05). -->
   <script src="./gf-reposo.js?v=20261029.auditoria2" defer></script>
   <script src="./gf-espantapajaros.js?v=22.5.588f0d5cf9b5" defer></script>
-  <script src="./gf-antorchas.js?v=22.9.44b6f3d6946f" defer></script>
+  <script src="./gf-antorchas.js?v=22.9.11f6d286535b" defer></script>
   <script src="./gf-botes.js?v=22.9.069e7193a839" defer></script>
   <script src="./gf-ferri.js?v=22.9.7ce60559394d" defer></script>
   <link rel="stylesheet" href="./gf-espada-poderes.css?v=22.5.f4e63c49731d">
@@ -193,12 +193,12 @@
   <script src="./gf-vip.js?v=20261102.ampl3" defer></script>
   <script src="./gf-alquimista.js?v=audit20261016.6fe7e70abdaf" defer></script>
   <script src="./gf-viento.js?v=22.5.89ba49f83cf1" defer></script>
-  <script src="./gf-clima.js?v=22.9.6f82512bfa46" defer></script>
+  <script src="./gf-clima.js?v=22.9.7537a6e83a8a" defer></script>
 
   <!-- Post-procesado: viñeta, desenfoque de bordes y revelado de color sobre
        el fotograma ya pintado. Va DESPUÉS del clima porque lee de él qué
        tiempo hace. Si no hay WebGL o la calidad está en baja, no hace nada. -->
-  <script src="./gf-postproceso.js?v=22.9.648b190e8a9c" defer></script>
+  <script src="./gf-postproceso.js?v=22.9.a1ffacc80bdc" defer></script>
 
   <!-- Pisadas: polvo y huellas bajo quien anda. Lee el tiempo de gf-clima
        (polvo en seco, agua si llueve, nieve si nieva), asi que va despues. -->
@@ -245,9 +245,9 @@
 
   <script src="./Scenes/MenuScene.js?v=22.5.2b55dfe3a54e" defer></script>
   <script src="./Scenes/LoadingSceneshop.js?v=22.5.26db4cc6b167" defer></script>
-  <script src="./Scenes/tiendajuego.js?v=22.8.9a9f5112afa3" defer></script>
-  <script src="./Scenes/LoadingScenegame.js?v=22.9.58f18566b6eb" defer></script>
-  <script src="./Scenes/GameScene.js?v=22.9.44586c1a6c1c" defer></script>
+  <script src="./Scenes/tiendajuego.js?v=22.9.88895d670fcf" defer></script>
+  <script src="./Scenes/LoadingScenegame.js?v=22.9.e8ab8a95101a" defer></script>
+  <script src="./Scenes/GameScene.js?v=22.9.57b006471170" defer></script>
   <!-- La mina HEREDA de GameScene, asi que tiene que cargarse DESPUES que
        ella o `class MinaScene extends GameScene` no encuentra la clase base.
        Con `defer` los scripts se ejecutan en el orden del documento, asi que

@@ -1412,7 +1412,9 @@
         ultimoFallo = (e && e.message) || 'error';
         if (!avisadoDelFallo) {
           avisadoDelFallo = true;
-          console.warn('[clima] no se pudo consultar el tiempo: ' + ultimoFallo);
+          // (2026-11-30) info y no warn: el sondeo vuelve a probar solo cada 45 s y,
+          // mientras tanto, el cielo sigue con la hora local. No es un fallo del juego.
+          console.info('[clima] no se pudo consultar el tiempo (se reintenta): ' + ultimoFallo);
         }
         req.terminar();
       }

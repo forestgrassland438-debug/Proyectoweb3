@@ -78,6 +78,8 @@
     if (v == null || v === '') return '—';
     try { return BigInt(v).toLocaleString(lang()); } catch (_) { return String(v); }
   }
+  /** El número con su palabra en singular o plural: «1 tabla», «3 tablas». */
+  function contar(n, uno, varios) { return num(n) + ' ' + t(BigInt(n) === 1n ? uno : varios); }
   const fecha = (s) => { const n = Number(s); return n > 0 ? new Date(n * 1000).toLocaleString(lang(), { dateStyle: 'short', timeStyle: 'short' }) : '—'; };
   const ahora = (ms) => new Date(ms).toLocaleString(lang(), { dateStyle: 'short', timeStyle: 'medium' });
   function etiquetaUso(b) { try { return E().decodeBytes32String(b) || '—'; } catch (_) { return String(b).slice(0, 18) + '…'; } }
@@ -113,8 +115,9 @@
   }
   function leer(clave, def) { try { const v = JSON.parse(root.localStorage.getItem(clave) || 'null'); return v == null ? def : v; } catch (_) { return def; } }
   function guardar(clave, v) { try { root.localStorage.setItem(clave, JSON.stringify(v)); } catch (_) { /* sin almacenamiento: se sigue */ } }
-  function cfg() { const todo = leer(CLAVE_CFG, {}); return (todo && todo[S.chainId]) || {}; }
-  function setCfg(cambios) { const todo = leer(CLAVE_CFG, {}) || {}; todo[S.chainId] = { ...(todo[S.chainId] || {}), ...cambios }; guardar(CLAVE_CFG, todo); }
+  // `red`: la cadena donde se hizo algo que tarda (un despliegue), por si la cartera cambia de red mientras.
+  function cfg(red = S.chainId) { const todo = leer(CLAVE_CFG, {}); return (todo && todo[red]) || {}; }
+  function setCfg(cambios, red = S.chainId) { const todo = leer(CLAVE_CFG, {}) || {}; todo[red] = { ...(todo[red] || {}), ...cambios }; guardar(CLAVE_CFG, todo); }
   /** BigInt → texto para JSON y para la revisión. */
   function plano(v) {
     if (typeof v === 'bigint') return v.toString();
@@ -572,12 +575,17 @@
     ]);
     if (gen !== S.gen) return;
     S.owner = E().getAddress(owner); S.pending = pending === NATIVE ? '' : E().getAddress(pending);
-    S.roles = Number(roles); S.ext = ext; S.stats = st; S.legacySrc = legacySrc;
-    S.sealed = !!st.sealed_; S.tracking = !!st.tracking; S.paused = !!st.isPaused;
+    S.roles = Number(roles); S.ext = ext; S.legacySrc = legacySrc;
+    ponerStats(st);
     S.p = calcularPermisos(S.owner, S.roles, S.account);
     permisos();
     pintarResumen();
     await cargarPestana(S.tab);
+  }
+  /** stats() y lo que sale de él, en un solo sitio (la recarga completa y la pestaña de usos). */
+  function ponerStats(st) {
+    S.stats = st;
+    S.sealed = !!st.sealed_; S.tracking = !!st.tracking; S.paused = !!st.isPaused; S.txlog = !!st.txLog;
   }
 
   // ------------------------------------------------------------------ RESUMEN
@@ -601,6 +609,7 @@
       tarjeta('Connected wallet', linkDir(S.account), ' ', chipsRoles(S.roles, S.p.owner)),
       tarjeta('State', S.paused ? chip('Paused', 'danger') : chip('Running', 'ok')),
       tarjeta('Usage counter', S.tracking ? chip('On', 'ok') : chip('Off')),
+      tarjeta('Record of each transaction', S.txlog && S.tracking ? chip('On', 'ok') : S.txlog ? chip('On (counter off)', 'warn') : chip('Off')),
       tarjeta('Migration', S.sealed ? chip('Sealed', 'ok') : chip('Open', 'warn'), S.legacySrc && S.legacySrc !== NATIVE ? el('span', { class: 'v4-small v4-muted' }, ' · ' + t('from') + ' ', linkDir(S.legacySrc)) : null));
     vaciar(stats,
       cifra('Invoices ever', st.invoicesEver), cifra('Accounts created', st.accounts), cifra('Transactions counted', st.txs),
@@ -660,7 +669,7 @@
     await cargarTipos(forzar);
     const q = String($('v4-tipo-search').value || '').trim().toLowerCase();
     const lista = S.tipos.filter((x) => !q || x.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
-    $('v4-tipo-count').textContent = lista.length + ' / ' + S.tipos.length + ' ' + t('tables');
+    $('v4-tipo-count').textContent = lista.length + ' / ' + contar(S.tipos.length, 'table', 'tables');
     const filas = lista.map((x) => el('tr', null,
       el('td', { 'data-no-translate': true }, el('strong', { text: x.name })),
       el('td', null, x.exists ? chip('Active', 'ok') : chip('Retired', 'danger')),
@@ -670,7 +679,7 @@
       el('td', { class: 'v4-num', text: num(x.totalBurned) }),
       el('td', { class: 'v4-num', text: num(x.totalMinted) }),
       el('td', null, chipsFlags(x.flags)),
-      el('td', { class: 'v4-small' }, (x.maxInvoicesPerUser ? num(x.maxInvoicesPerUser) + ' ' + t('invoices') : '') + (x.maxInvoicesPerUser && x.maxPerUser ? ' · ' : '') + (x.maxPerUser ? num(x.maxPerUser) + ' ' + t('units') : '') || '—'),
+      el('td', { class: 'v4-small' }, (x.maxInvoicesPerUser ? contar(x.maxInvoicesPerUser, 'invoice', 'invoices') : '') + (x.maxInvoicesPerUser && x.maxPerUser ? ' · ' : '') + (x.maxPerUser ? contar(x.maxPerUser, 'unit', 'units') : '') || '—'),
       el('td', { class: 'v4-num', text: num(x.ops) }),
       el('td', { class: 'v4-small', text: fecha(x.updatedAt) }),
       el('td', { class: 'v4-row-actions' },
@@ -725,7 +734,7 @@
     const out = $('v4-player-out');
     const a = direccion($('v4-player-addr').value, 'Player wallet');
     vaciar(out, el('p', { class: 'v4-muted', text: t('Reading…') }));
-    const [info, snap] = await Promise.all([S.items.userInfo(a), S.items.getUserInventorySnapshotWithSlots(a)]);
+    const [info, snap, act] = await Promise.all([S.items.userInfo(a), S.items.getUserInventorySnapshotWithSlots(a), S.items.getUserActivity(a)]);
     const flags = Number(info.flags), congelado = !!(flags & 1), registrado = !!(flags & 2);
     const facturas = Array.from(snap.result || snap[0]), casillas = Array.from(snap.slots || snap[1]);
     const filas = facturas.map((f, i) => el('tr', null,
@@ -735,8 +744,12 @@
       el('td', { class: 'v4-num', text: num(f.cantidad) }),
       el('td', { text: casilla(casillas[i]) }),
       el('td', { class: 'v4-small', text: fecha(f.createdAt) })));
+    // Se guarda el nodo y no se busca por id: si se carga otro jugador a mitad de la búsqueda,
+    // lo encontrado cae en la ficha vieja (ya fuera de la página) y no en la del nuevo.
+    const cajaTx = el('div', { class: 'v4-player-txs' });
     vaciar(out,
-      el('div', { class: 'v4-stats v4-stats-small' }, cifra('Active invoices', info.activeInvoices), cifra('Invoices ever', info.totalEver), cifra('NFT tokens', info.nftBalance), cifra('Last slot sequence', info.slotSeq)),
+      el('div', { class: 'v4-stats v4-stats-small' }, cifra('Active invoices', info.activeInvoices), cifra('Invoices ever', info.totalEver), cifra('NFT tokens', info.nftBalance), cifra('Last slot sequence', info.slotSeq),
+        cifra('Transactions as player', act.txs), cifra('Operations as player', act.ops), cifra('First block', act.firstBlock), cifra('Last block', act.lastBlock)),
       el('p', null, linkDir(a), ' ', congelado ? chip('Frozen', 'danger') : chip('Not frozen', 'ok'), ' ', registrado ? chip('Counted as account', 'ok') : chip('Not counted as account')),
       el('div', { class: 'v4-actions' },
         el('button', { class: 'v4-btn' + (congelado ? '' : ' v4-danger'), type: 'button', 'data-needs': 'admin', text: t(congelado ? 'Unfreeze player' : 'Freeze player'),
@@ -744,29 +757,155 @@
             peligro: congelado ? null : 'Nothing of this player can change (spend, transfer, slots, NFT) until you unfreeze it.' }).then((rc) => rc && pintarJugador()).catch(fallo) }),
         registrado ? null : el('button', { class: 'v4-btn', type: 'button', 'data-needs': 'operator', text: t('Count as account'),
           onclick: () => enviar({ fn: 'registerAccounts', args: [[a]], titulo: t('Count as account') + ' ' + corto(a) }).then((rc) => rc && pintarJugador()).catch(fallo) }),
-        el('button', { class: 'v4-btn', type: 'button', text: t('Export player JSON'), onclick: () => exportar(a).catch(fallo) })),
+        el('button', { class: 'v4-btn', type: 'button', text: t('Export player JSON'), onclick: () => exportar(a).catch(fallo) }),
+        act.txs > 0n ? el('button', { class: 'v4-btn', type: 'button', text: t('Show their transactions'), onclick: (ev) => { ev.currentTarget.disabled = true; txDeJugador(a, act, cajaTx).catch(fallo); } }) : null),
+      cajaTx,
       el('div', { class: 'v4-table-wrap' }, el('table', { class: 'v4-table' },
         el('thead', null, el('tr', null, ['ID', 'Manual ID', 'Table', 'Quantity', 'Slot', 'Created'].map((h) => el('th', { text: t(h) })))),
         el('tbody', null, filas.length ? filas : el('tr', { class: 'v4-empty' }, el('td', { colspan: 6, text: t('No active invoices.') }))))));
     permisos();
   }
+  /** Las tx a nombre del jugador: el evento UsageRecorded lleva su dirección indexada. Se
+   *  busca del último bloque suyo hacia atrás, en tramos que cualquier RPC acepta, hasta 50. */
+  async function txDeJugador(a, act, out) {
+    const primero = Number(act.firstBlock), ultimo = Number(act.lastBlock);
+    const encontrados = [];
+    const TRAMO = 5000;
+    for (let hasta = ultimo; hasta >= primero && encontrados.length < 50; hasta -= TRAMO) {
+      const desde = Math.max(primero, hasta - TRAMO + 1);
+      vaciar(out, el('p', { class: 'v4-muted v4-small', text: t('Searching blocks') + ' ' + num(desde) + '–' + num(hasta) + '…' }));
+      const evs = await S.items.queryFilter(S.items.filters.UsageRecorded(null, null, a), desde, hasta);
+      encontrados.push(...evs.reverse());
+    }
+    const filas = encontrados.slice(0, 50).map((e) => el('tr', null,
+      el('td', { class: 'v4-num', text: num(e.args.txNumber) }),
+      el('td', { 'data-no-translate': true, text: etiquetaUso(e.args.tag) }),   // el evento trae el uso entero
+      el('td', { class: 'v4-num', text: num(e.args.ops) }),
+      el('td', { class: 'v4-num', text: num(e.blockNumber) }),
+      el('td', null, e.args.by === a ? chip('The player', 'ok') : [chip('Another account (relayer)'), ' ', linkDir(e.args.by)]),
+      el('td', null, linkTx(e.transactionHash))));
+    vaciar(out, el('h3', { class: 'v4-h3', text: t('Their transactions (the latest first)') }),
+      el('div', { class: 'v4-table-wrap' }, el('table', { class: 'v4-table' },
+        el('thead', null, el('tr', null, ['No.', 'Use (tag)', 'Ops', 'Block', 'Signed by', 'Transaction'].map((h) => el('th', { text: t(h) })))),
+        el('tbody', null, filas.length ? filas : el('tr', { class: 'v4-empty' }, el('td', { colspan: 6, text: t('No transactions in their name.') }))))));
+  }
 
   // ------------------------------------------------------------------ USOS Y LOTES
   async function cargarUsos() {
-    const [tags, usos] = await S.items.getUsagePage(0, 200);
+    // Las cifras se leen otra vez con los usos: el relayer escribe sin parar y las de la última
+    // recarga se quedan cortas (el registro enseñaba «1–4 de 4» con 6 tx ya contadas).
+    const gen = S.gen;
+    const [[tags, usos], st] = await Promise.all([S.items.getUsagePage(0, 200), S.items.stats()]);
+    if (gen !== S.gen) return;
+    ponerStats(st);
+    pintarResumen();
     const filas = Array.from(tags).map((tg, i) => {
       const u = usos[i];
       return el('tr', null, el('td', { 'data-no-translate': true }, el('strong', { text: etiquetaUso(tg) })), el('td', { class: 'v4-num', text: num(u.txs) }),
         el('td', { class: 'v4-num', text: num(u.ops) }), el('td', { class: 'v4-num', text: num(u.lastBlock) }), el('td', { class: 'v4-small', text: fecha(u.lastTime) }));
     });
     vaciar($('v4-usage-body'), filas.length ? filas : el('tr', { class: 'v4-empty' }, el('td', { colspan: 5, text: t('Nothing counted yet. Turn the counter on.') })));
-    const st = S.stats;
     vaciar($('v4-usage-totals'), cifra('Transactions counted', st.txs), cifra('Operations counted', st.ops), cifra('Accounts created', st.accounts));
     const estado = $('v4-tracking-state');
     estado.textContent = t(S.tracking ? 'Counter on' : 'Counter off');
     estado.dataset.kind = S.tracking ? 'ok' : '';
+    const reg = $('v4-txlog-state');
+    reg.textContent = t(S.txlog ? 'Record on' : 'Record off');
+    reg.dataset.kind = S.txlog ? (S.tracking ? 'ok' : 'warn') : '';
+    $('v4-txlog-toggle').textContent = t(S.txlog ? 'Turn off' : 'Turn on');
     if (!$('v4-batch-op').value) $('v4-batch-op').value = opIdNuevo();
     if (!$('v4-batch-rows').children.length) filaLote();
+    S.usosTags = Array.from(tags);
+    await pintarRegistroTx();
+  }
+  async function alternarRegistro() {
+    const encender = !S.txlog;
+    const rc = await enviar({ fn: 'setTxLog', args: [encender], titulo: t(encender ? 'Turn the record on' : 'Turn the record off'),
+      peligro: encender ? 'Each counted transaction will store its real player in the contract: about 23,000 gas more per transaction. It only writes while the usage counter is on.' : null });
+    if (rc) await refrescarEstado();
+  }
+
+  // ------------------------------------------------------- QUIÉN HIZO CADA TX
+  // El contrato apunta en cada tx contada al jugador de VERDAD (el dueño de lo que toca, o el
+  // declarado con multicallFor), no a la cartera que firma: el relayer del juego firma casi
+  // todas. Aquí se leen esos registros (getTxRecords) y, para el hash, el evento UsageRecorded.
+  const POR_PAGINA_TX = 25;
+  /** Los 4 bytes con que el registro apunta el uso → su nombre (los usos que conoce el contrato). */
+  function mapaUsos() {
+    const m = new Map();
+    for (const tg of S.usosTags || []) m.set(E().keccak256(tg).slice(0, 10), etiquetaUso(tg));
+    return m;
+  }
+  function celdaJugador(user) {
+    return user === NATIVE ? el('span', { class: 'v4-muted', text: t('Game (no player)') }) : linkDir(user);
+  }
+  function celdaFirma(flags) {
+    const fl = Number(flags);
+    return el('span', null, fl & 1 ? chip('Another account (relayer)') : chip('The player', 'ok'), fl & 2 ? [' ', chip('Several players', 'warn')] : null);
+  }
+  /** Hash de cada tx por su número: UN getLogs para todo el tramo de bloques (si el RPC lo
+   *  permite) y, si no, un botón por fila que busca solo en su bloque. */
+  async function hashesDeTx(numeros, desdeBloque, hastaBloque) {
+    const m = new Map();
+    if (!numeros.length || hastaBloque - desdeBloque > 5000) return m;
+    try {
+      const evs = await S.items.queryFilter(S.items.filters.UsageRecorded(), desdeBloque, hastaBloque);
+      for (const e of evs) m.set(String(e.args.txNumber), e.transactionHash);
+    } catch (_) { /* RPC con tope de bloques: queda el botón por fila */ }
+    return m;
+  }
+  function celdaTx(numero, bloque, hash) {
+    if (hash) return linkTx(hash);
+    const td = el('span', null);
+    td.append(el('button', { class: 'v4-btn v4-mini', type: 'button', text: '🔎', title: t('Find the transaction'), 'aria-label': t('Find the transaction'), onclick: async () => {
+      try {
+        const evs = await S.items.queryFilter(S.items.filters.UsageRecorded(null, numero), bloque, bloque);
+        vaciar(td, evs.length ? linkTx(evs[0].transactionHash) : el('span', { class: 'v4-muted v4-small', text: t('Not found in that block.') }));
+      } catch (e) { vaciar(td, el('span', { class: 'v4-muted v4-small', text: motivo(e) })); }
+    } }));
+    return td;
+  }
+  async function pintarRegistroTx() {
+    const body = $('v4-txlog-body');
+    const total = Number(S.stats ? S.stats.txs : 0);
+    if (!total) {
+      vaciar(body, el('tr', { class: 'v4-empty' }, el('td', { colspan: 7, text: t('No transactions counted yet.') })));
+      $('v4-txlog-range').textContent = ''; $('v4-txlog-newer').disabled = $('v4-txlog-older').disabled = true;
+      return;
+    }
+    const hasta = Math.min(S.txHasta || total, total);
+    const desde = Math.max(1, hasta - POR_PAGINA_TX + 1);
+    $('v4-txlog-range').textContent = num(desde) + '–' + num(hasta) + ' ' + t('of') + ' ' + num(total);
+    $('v4-txlog-newer').disabled = hasta >= total;
+    $('v4-txlog-older').disabled = desde <= 1;
+    const regs = Array.from(await S.items.getTxRecords(desde, hasta - desde + 1));
+    const usos = mapaUsos();
+    const conBloque = regs.map((r) => Number(r.blockNumber)).filter(Boolean);
+    const hashes = await hashesDeTx(conBloque, Math.min(...conBloque), Math.max(...conBloque));
+    const filas = [];
+    for (let i = regs.length - 1; i >= 0; i--) {
+      const r = regs[i], n = desde + i, b = Number(r.blockNumber);
+      if (!b) {
+        filas.push(el('tr', null, el('td', { class: 'v4-num', text: num(n) }), el('td', { colspan: 6, class: 'v4-muted v4-small', text: t('counted without a record (record off, or added with logUsage)') })));
+        continue;
+      }
+      filas.push(el('tr', null,
+        el('td', { class: 'v4-num', text: num(n) }),
+        el('td', null, celdaJugador(r.user)),
+        el('td', { 'data-no-translate': true, text: usos.get(String(r.tagId).toLowerCase()) || String(r.tagId) }),
+        el('td', { class: 'v4-num', text: num(r.ops) }),
+        el('td', { class: 'v4-num', text: num(b) }),
+        el('td', null, celdaFirma(r.flags)),
+        el('td', null, celdaTx(BigInt(n), b, hashes.get(String(n))))));
+    }
+    vaciar(body, filas);
+  }
+  function paginaTx(paso) {
+    const total = Number(S.stats ? S.stats.txs : 0);
+    const hasta = Math.min(S.txHasta || total, total);
+    S.txHasta = Math.max(1, Math.min(total, hasta + paso * POR_PAGINA_TX));
+    if (S.txHasta >= total) S.txHasta = 0;   // 0 = siempre las últimas
+    pintarRegistroTx().catch(fallo);
   }
   function funcionesLote() {
     if (!S.items) return [];
@@ -799,8 +938,15 @@
   function opcionesLote() {
     const op = String($('v4-batch-op').value || '').trim();
     if (op && !/^0x[0-9a-fA-F]{64}$/.test(op)) throw new Error(t('The operation id must be 0x + 64 hex characters (or empty).'));
-    return { op: op || E().ZeroHash, tag: etiqueta32($('v4-batch-tag').value, 'Use (tag)'), atomico: $('v4-batch-atomic').checked };
+    const por = String($('v4-batch-for').value || '').trim();
+    return { op: op || E().ZeroHash, tag: etiqueta32($('v4-batch-tag').value, 'Use (tag)'), atomico: $('v4-batch-atomic').checked,
+      por: por ? direccion(por, 'On behalf of (player, optional)') : '' };
   }
+  /** La llamada del lote: a nombre de un jugador (multicallFor) o sin declarar (multicallWithId,
+   *  y el contrato apunta al primer jugador que toque). */
+  const llamadaLote = (o, lote) => (o.por
+    ? { fn: 'multicallFor', args: [o.por, o.op, o.tag, lote.map((l) => l.data), o.atomico] }
+    : { fn: 'multicallWithId', args: [o.op, o.tag, lote.map((l) => l.data), o.atomico] });
   function pintarResultadosLote(lote, ok, res) {
     const out = $('v4-batch-out'); out.replaceChildren();
     lote.forEach((l, i) => {
@@ -816,15 +962,18 @@
     const lote = datosLote(), o = opcionesLote();
     const signer = await firmante(S.gen);
     try {
-      const r = await S.items.connect(signer).multicallWithId.staticCall(o.op, o.tag, lote.map((l) => l.data), o.atomico);
+      const ll = llamadaLote(o, lote);
+      const r = await S.items.connect(signer).getFunction(ll.fn).staticCall(...ll.args);
       pintarResultadosLote(lote, Array.from(r[0]), Array.from(r[1]));
       aviso(t('Simulation finished: nothing was sent.'), 'ok');
     } catch (e) { vaciar($('v4-batch-out'), el('span', { class: 'v4-line', text: '✗ ' + motivo(e) })); }
   }
+  /** «1 llamada» / «3 llamadas»: el número con su palabra en singular o plural. */
+  function llamadas(n) { return contar(n, 'call', 'calls'); }
   async function enviarLote() {
     const lote = datosLote(), o = opcionesLote();
-    const rc = await enviar({ fn: 'multicallWithId', args: [o.op, o.tag, lote.map((l) => l.data), o.atomico], titulo: t('Batch of') + ' ' + lote.length + ' ' + t('calls'),
-      detalle: [['Atomic', t(o.atomico ? 'Yes: all or nothing' : 'No: failed calls are skipped')], ['Operation id', o.op]] });
+    const rc = await enviar({ ...llamadaLote(o, lote), titulo: t('Batch of') + ' ' + llamadas(lote.length),
+      detalle: [['Atomic', t(o.atomico ? 'Yes: all or nothing' : 'No: failed calls are skipped')], ['Operation id', o.op], ...(o.por ? [['On behalf of (player, optional)', o.por]] : [])] });
     if (!rc) return;
     const ev = rc.logs.map((l) => { try { return S.items.interface.parseLog(l); } catch (_) { return null; } }).filter(Boolean);
     const hecho = ev.find((e) => e.name === 'OperationExecuted');
@@ -833,7 +982,7 @@
     // reenviarlo tal cual revierte (OpAlreadyExecuted) en la simulación, antes de firmar.
     // Para un lote distinto hace falta pulsar «Nuevo id» (antes se cambiaba solo y la
     // comprobación respondía «nunca» sobre el lote recién confirmado).
-    vaciar($('v4-batch-out'), el('span', { class: 'v4-line', text: '✓ ' + t('Batch applied') + (hecho ? ': ' + hecho.args.calls + ' ' + t('calls') + ', ' + hecho.args.failed + ' ' + t('failed') : '') + (o.op !== E().ZeroHash ? ' · ' + t('Operation id') + ' ' + corto(o.op) : '') }),
+    vaciar($('v4-batch-out'), el('span', { class: 'v4-line', text: '✓ ' + t('Batch applied') + (hecho ? ': ' + llamadas(hecho.args.calls) + ' · ' + t('Failed calls') + ': ' + num(hecho.args.failed) : '') + (o.op !== E().ZeroHash ? ' · ' + t('Operation id') + ' ' + corto(o.op) : '') }),
       errores.map((e) => el('span', { class: 'v4-line', text: '✗ #' + (Number(e.args.index) + 1) + ' → ' + motivo({ data: e.args.reason }) })),
       o.op !== E().ZeroHash ? el('span', { class: 'v4-line v4-muted', text: t('For a different batch, press «New id».') }) : null);
     await refrescarEstado();
@@ -1023,6 +1172,19 @@
       const [cr, rr] = await c.roleMembers();
       roles = Array.from(cr).map((a, i) => ({ account: a, roles: Number(rr[i]) }));
     }
+    // Lo que hizo cada jugador (sus tx aunque las firmara el relayer). Solo los que tienen algo.
+    const actividad = [];
+    const anotarAct = (a, v) => { if (v.txs > 0n || v.ops > 0n) actividad.push({ account: a, txs: plano(v.txs), ops: plano(v.ops), firstBlock: plano(v.firstBlock), lastBlock: plano(v.lastBlock) }); };
+    if (jugador) anotarAct(jugador, await c.getUserActivity(jugador));
+    else {
+      for (let off = 0; ; off += 200) {
+        if (S.parar) throw new Error(t('Export stopped.'));
+        progreso(off, cuentas.length || 1, t('Reading what each player did…'));
+        const [lote, vals, total] = await c.getActivityPage(off, 200);
+        Array.from(lote).forEach((a, i) => anotarAct(a, vals[i]));
+        if (off + 200 >= Number(total)) break;
+      }
+    }
     const usados = new Set(facturas.map((f) => f.tipo));
     const datos = {
       format: 'grassland-forest/items-v4-export', formatVersion: 1, scope: jugador ? 'player' : 'all', player: jugador || undefined,
@@ -1034,13 +1196,13 @@
       usage: jugador ? [] : Array.from(tags).map((tg, i) => ({ tag: tg, txs: plano(usos[i].txs), ops: plano(usos[i].ops), lastBlock: plano(usos[i].lastBlock), lastTime: plano(usos[i].lastTime) })),
       accounts: cuentas,
       // (desde 2026-11-29, opcionales: un archivo sin ellos se sigue importando)
-      collection: coleccion, frozen: congelados, roles,
+      collection: coleccion, frozen: congelados, roles, activity: actividad,
     };
     if (jugador) datos.userInfo = aObjeto(await c.userInfo(jugador), ['activeInvoices', 'totalEver', 'flags', 'nftBalance', 'slotSeq']);
     progreso(1, 1, t('Done'));
     setTimeout(() => { $('v4-progress').hidden = true; }, 3000);
     descargar('gf-items-v4-' + (jugador ? jugador.slice(2, 10) : 'todo') + '-' + S.chainId + '-' + bloque + '.json', datos);
-    aviso(t('Exported') + ': ' + num(datos.tipos.length) + ' ' + t('tables') + ', ' + num(facturas.length) + ' ' + t('invoices') + (jugador ? '' : ', ' + num(cuentas.length) + ' ' + t('accounts') + ', ' + num(congelados.length) + ' ' + t('frozen players')) +
+    aviso(t('Exported') + ': ' + contar(datos.tipos.length, 'table', 'tables') + ', ' + contar(facturas.length, 'invoice', 'invoices') + (jugador ? '' : ', ' + contar(cuentas.length, 'account', 'accounts') + ', ' + contar(congelados.length, 'frozen player', 'frozen players')) +
       (st.isPaused ? '' : ' · ' + t('the contract was not paused: for an exact snapshot, pause it first.')), 'ok');
   }
   /** Valida el archivo y prepara las transacciones (sin enviar nada). */
@@ -1063,6 +1225,12 @@
         pasos.push({ fn: 'importCounters', args: [i === 0 ? usos.map((u) => u.tag) : [], i === 0 ? usos.map((u) => u.v) : [], BigInt(st.txs || 0), BigInt(st.ops || 0), cuentas.slice(i, i + 200)], etiqueta: t('counters') });
       }
     }
+    // Lo que hizo cada jugador: valores absolutos (repetir no suma dos veces).
+    const act = (Array.isArray(d.activity) ? d.activity : []).map((x) => [E().getAddress(x.account), [BigInt(x.txs), BigInt(x.ops), BigInt(x.firstBlock), BigInt(x.lastBlock)]]);
+    for (let i = 0; i < act.length; i += 200) {
+      const tr = act.slice(i, i + 200);
+      pasos.push({ fn: 'importActivity', args: [tr.map((x) => x[0]), tr.map((x) => x[1])], etiqueta: t('players with activity') + ' ' + (i + 1) });
+    }
     if (d.scope === 'all' && st.invoicesEver) pasos.push({ fn: 'reserveInvoiceIds', args: [BigInt(st.invoicesEver)], etiqueta: t('reserve ids') });
     // Lo general de una exportación completa: la colección NFT y los congelados. Son muchas
     // escrituras pequeñas, así que van en lotes atómicos (multicall): 200 por transacción.
@@ -1082,9 +1250,10 @@
       for (const a of congelados) extra.push(ifz.encodeFunctionData('setUserFrozen', [a, true]));
       for (let i = 0; i < extra.length; i += 200) pasos.push({ fn: 'multicallWithId', args: [E().ZeroHash, etiqueta32('migration', 'Use (tag)'), extra.slice(i, i + 200), true], etiqueta: t('NFT collection and frozen players') });
     }
-    const resumen = [num(tipos.length) + ' ' + t('tables'), num(facturas.length) + ' ' + t('invoices'), num(usos.length) + ' ' + t('uses'), num(cuentas.length) + ' ' + t('accounts')];
+    const resumen = [contar(tipos.length, 'table', 'tables'), contar(facturas.length, 'invoice', 'invoices'), contar(usos.length, 'use', 'uses'), contar(cuentas.length, 'account', 'accounts')];
     if (col) resumen.push(t('NFT collection'));
-    if (congelados.length) resumen.push(num(congelados.length) + ' ' + t('frozen players'));
+    if (congelados.length) resumen.push(contar(congelados.length, 'frozen player', 'frozen players'));
+    if (act.length) resumen.push(contar(act.length, 'player with activity', 'players with activity'));
     return { d, pasos, resumen: resumen.join(' · ') };
   }
   async function leerArchivo() {
@@ -1282,6 +1451,7 @@
       el('dt', { text: t('Source (sha-256)') }), el('dd', { class: 'v4-mono', 'data-no-translate': true, text: ABI ? ABI.InvoiceSystemV4.sourceSha256.slice(0, 16) + '…' : '—' }),
       el('dt', { text: t('Network') }), el('dd', { text: S.red ? S.red.nombre + ' (' + S.chainId + ')' : '—' }));
     if (!$('v4-dep-owner').value) $('v4-dep-owner').value = S.account;
+    if (!$('v4-dep-relayer').value && d.relayer) $('v4-dep-relayer').value = d.relayer;
     $('v4-dep-ext-out').textContent = d.extension || '';
     $('v4-dep-core-out').textContent = d.items || '';
     $('v4-dep-tres-out').textContent = d.tesoro || '';
@@ -1290,6 +1460,9 @@
     $('v4-dep-tres').disabled = !S.account || S.busy;
     $('v4-dep-role').disabled = !S.account || S.busy || !d.items;
     $('v4-dep-use').disabled = !d.items;
+    pintarAuto();
+    pintarDatosBackend().catch(() => { /* se reintenta al volver a la pestaña */ });
+    relayerDelServidor();
   }
   /** Lo apuntado de un despliegue anterior que ya no tiene código en esta red (una red local
    *  reiniciada, p. ej.) se olvida. Si no, «Usar los contratos nuevos» cargaba un tesoro que no
@@ -1305,46 +1478,69 @@
     const ahora = { ...(cfg().desplegado || {}) };
     let cambio = false;
     claves.forEach((k, i) => {
-      if (codigos[i] === '0x' && ahora[k] === d[k]) { delete ahora[k]; delete ahora[k + 'Bloque']; cambio = true; }
+      if (codigos[i] === '0x' && ahora[k] === d[k]) { for (const x of ['', 'Bloque', 'Tx', 'Dueno']) delete ahora[k + x]; delete ahora.completo; cambio = true; }
     });
     if (cambio) { setCfg({ desplegado: ahora }); pintarDespliegue(); }
+  }
+  /** El código compilado, comprobando que es de la misma compilación que los ABI. */
+  async function codigoListo() {
+    const cod = await cargarCodigo();
+    if (!ABI || cod.InvoiceSystemV4.sourceSha256 !== ABI.InvoiceSystemV4.sourceSha256) throw new Error(t('The ABI and the bytecode come from different builds. Copy both files from build/ again.'));
+    return cod;
+  }
+  /** ABI, código, argumentos del constructor y nombre de cada pieza del despliegue. */
+  function pieza(cod, cual, dueno, d) {
+    if (cual === 'extension') return { abi: cod.InvoiceSystemV4.extension.abi, bytecode: cod.InvoiceSystemV4.extension.bytecode, args: [], titulo: t('Deploy the extension') };
+    if (cual === 'items') return { abi: ABI.InvoiceSystemV4.abi, bytecode: cod.InvoiceSystemV4.bytecode, args: [dueno, direccion(d.extension, 'Extension')], titulo: t('Deploy the items contract') };
+    return { abi: ABI.GrasslandTreasuryV4.abi, bytecode: cod.GrasslandTreasuryV4.bytecode, args: [dueno], titulo: t('Deploy the treasury') };
+  }
+  /** Despliega una pieza SIN revisión (la hace quien llama) y la apunta en la red `red` con su
+   *  bloque, su tx y su dueño: el bloque para el servidor y el reanudar del despliegue automático. */
+  async function desplegarUno(cual, dueno, gen, cod, red) {
+    const p = pieza(cod, cual, dueno, cfg(red).desplegado || {});
+    const signer = await firmante(gen);
+    const fabrica = new (E().ContractFactory)(p.abi, p.bytecode, signer);
+    const req = await fabrica.getDeployTransaction(...p.args);
+    let gas;
+    try { gas = await signer.estimateGas(req); } catch (e) { throw new Error(t('The simulation failed, nothing was sent') + ': ' + motivo(e, [new (E().Interface)(p.abi)])); }
+    const tx = await signer.sendTransaction({ ...req, ...(await tarifas()), gasLimit: MARGEN_GAS(gas) });
+    apuntar({ hash: tx.hash, titulo: p.titulo, fn: 'deploy', contrato: '', chainId: red, estado: 'pending', en: Date.now() });
+    aviso(t('Transaction sent') + ' · ' + corto(tx.hash) + ' · ' + t('waiting for the receipt…'));
+    const rc = await esperar(tx);
+    if (!rc.contractAddress) throw new Error(t('The deployment reverted.'));
+    const nueva = E().getAddress(rc.contractAddress);
+    setCfg({ desplegado: { ...(cfg(red).desplegado || {}), [cual]: nueva, [cual + 'Bloque']: rc.blockNumber, [cual + 'Tx']: rc.hash || tx.hash,
+      ...(cual === 'extension' ? {} : { [cual + 'Dueno']: dueno }), por: S.account, en: Date.now() } }, red);
+    return nueva;
   }
   async function desplegar(cual) {
     requiere();
     if (S.busy) throw new Error(t('Another transaction is in progress.'));
-    const cod = await cargarCodigo();
-    if (!ABI || cod.InvoiceSystemV4.sourceSha256 !== ABI.InvoiceSystemV4.sourceSha256) throw new Error(t('The ABI and the bytecode come from different builds. Copy both files from build/ again.'));
-    const d = cfg().desplegado || {};
+    const cod = await codigoListo();
+    const red = S.chainId;
     const dueno = direccion($('v4-dep-owner').value, 'Owner of the new contracts');
-    let abi, bytecode, args, titulo;
-    if (cual === 'extension') { abi = cod.InvoiceSystemV4.extension.abi; bytecode = cod.InvoiceSystemV4.extension.bytecode; args = []; titulo = t('Deploy the extension'); }
-    else if (cual === 'items') { abi = ABI.InvoiceSystemV4.abi; bytecode = cod.InvoiceSystemV4.bytecode; args = [dueno, direccion(d.extension, 'Extension')]; titulo = t('Deploy the items contract'); }
-    else { abi = ABI.GrasslandTreasuryV4.abi; bytecode = cod.GrasslandTreasuryV4.bytecode; args = [dueno]; titulo = t('Deploy the treasury'); }
-    const ok = await revisar({ titulo, lista: [['From', S.account], ['Network', S.red ? S.red.nombre + ' (' + S.chainId + ')' : String(S.chainId)], ['Code size', num((bytecode.length - 2) / 2) + ' bytes']], args,
+    const p = pieza(cod, cual, dueno, cfg(red).desplegado || {});
+    const ok = await revisar({ titulo: p.titulo, lista: [['From', S.account], ['Network', S.red ? S.red.nombre + ' (' + S.chainId + ')' : String(S.chainId)], ['Code size', num((p.bytecode.length - 2) / 2) + ' bytes']], args: p.args,
       peligro: 'This creates a NEW contract. The game keeps using its current one until you change it in Network & RPC.' });
     if (!ok) return;
     const gen = S.gen;
     ocupado(true);
     try {
-      const signer = await firmante(gen);
-      const fabrica = new (E().ContractFactory)(abi, bytecode, signer);
-      const req = await fabrica.getDeployTransaction(...args);
-      let gas;
-      try { gas = await signer.estimateGas(req); } catch (e) { throw new Error(t('The simulation failed, nothing was sent') + ': ' + motivo(e, [new (E().Interface)(abi)])); }
-      const tx = await signer.sendTransaction({ ...req, ...(await tarifas()), gasLimit: MARGEN_GAS(gas) });
-      apuntar({ hash: tx.hash, titulo, fn: 'deploy', contrato: '', chainId: S.chainId, estado: 'pending', en: Date.now() });
-      aviso(t('Transaction sent') + ' · ' + corto(tx.hash) + ' · ' + t('waiting for the receipt…'));
-      const rc = await esperar(tx);
-      if (!rc.contractAddress) throw new Error(t('The deployment reverted.'));
-      setCfg({ desplegado: { ...d, [cual]: rc.contractAddress, [cual + 'Bloque']: rc.blockNumber, en: Date.now() } });
-      aviso(titulo + ': ' + rc.contractAddress, 'ok');
+      const nueva = await desplegarUno(cual, dueno, gen, cod, red);
+      aviso(p.titulo + ': ' + nueva, 'ok');
     } finally { ocupado(false); pintarDespliegue(); }
   }
   async function rolRelayer() {
+    requiere();
     const d = cfg().desplegado || {};
     const rel = direccion($('v4-dep-relayer').value, 'Game relayer');
     const c = new (E().Contract)(direccion(d.items, 'Items contract'), ABI.InvoiceSystemV4.abi, S.provider);
-    await enviar({ cual: c, fn: 'setRoles', args: [rel, 2], titulo: t('Operator role for the relayer'), detalle: [['Relayer', rel]] });
+    // Se AÑADE el bit de Operator: setRoles pone la máscara entera y le quitaría otro rol que ya tuviera.
+    const actuales = Number(await c.rolesOf(rel));
+    const apuntarRelayer = () => { setCfg({ desplegado: { ...(cfg().desplegado || {}), relayer: rel } }); pintarDespliegue(); };
+    if (actuales & 2) { apuntarRelayer(); aviso(t('The relayer already has the Operator role.'), 'ok'); return; }
+    const rc = await enviar({ cual: c, fn: 'setRoles', args: [rel, actuales | 2], titulo: t('Operator role for the relayer'), detalle: [['Relayer', rel]] });
+    if (rc) apuntarRelayer();
   }
   async function usarDesplegados() {
     await depurarDespliegue();
@@ -1357,6 +1553,289 @@
     if (d.tesoro) $('v4-t-addr').value = d.tesoro;
     await cargarContrato();
     if (d.tesoro) await cargarTesoro().catch(falloAdemas);
+  }
+
+  // ------------------------------------------------------------------ DESPLIEGUE AUTOMÁTICO
+  /* (2026-11-30) «En control-center pon opciones para desplegar el contrato en la testnet de
+     LitVM automáticamente y que salga la información que debo darte para que actualices el
+     backend». Un botón: la red del juego (si la cartera está en otra, se la cambia), las tres
+     piezas, el rol del relayer y los contadores, con UNA revisión; la cartera pide firmar cada
+     paso. Lo hecho queda apuntado por red: si algo falla o se cierra la página, el mismo botón
+     sigue donde se quedó y no despliega nada dos veces. Al final, el bloque para el servidor. */
+  const PASOS_AUTO = [
+    ['extension', 'Deploy the extension'],
+    ['items', 'Deploy the items contract'],
+    ['tesoro', 'Deploy the treasury'],
+    ['rol', 'Operator role for the relayer'],
+    ['contadores', 'Turn on the usage counters'],
+    ['registro', 'Turn on the record of each transaction'],
+  ];
+  const ESTADO_AUTO = { hecho: ['Done', 'ok'], ya: ['Already done', 'ok'], run: ['In progress', 'warn'], fallo: ['Did not finish', 'danger'], skip: ['Skipped'], pendiente: ['To do'] };
+  const auto = { red: 0, estado: {}, nota: {} };
+  const nombrePaso = (id) => t((PASOS_AUTO.find((p) => p[0] === id) || [id, id])[1]);
+  function marcarAuto(id, estado, nota) { auto.estado[id] = estado; auto.nota[id] = nota || null; pintarAuto(); }
+  function pintarAuto() {
+    const d = cfg().desplegado || {};
+    if (auto.red !== S.chainId) { auto.red = S.chainId; auto.estado = {}; auto.nota = {}; }
+    $('v4-auto-go').textContent = S.red ? t('Deploy everything on') + ' ' + S.red.nombre : t('Deploy everything');
+    $('v4-auto-go').disabled = S.busy || !ABI || !E();
+    $('v4-auto-reset').disabled = S.busy || !(d.extension || d.items || d.tesoro);
+    // Sin pasada en esta página, lo desplegado antes en esta red se ve igual (con su dirección).
+    const alguno = PASOS_AUTO.some(([id]) => auto.estado[id] || d[id]);
+    vaciar($('v4-auto-steps'), alguno ? PASOS_AUTO.map(([id, txt]) => {
+      let e = auto.estado[id], nota = auto.nota[id];
+      if (!e && d[id]) { e = 'ya'; nota = linkDir(d[id]); }
+      e = e || 'pendiente';
+      return el('li', { dataset: { state: e } }, chip(...ESTADO_AUTO[e]), ' ', t(txt), nota ? [' · ', nota] : null);
+    }) : []);
+  }
+  /** Monedas con pocos decimales (el saldo y el coste de la revisión). */
+  const monedas = (wei) => Number(E().formatEther(wei)).toLocaleString(lang(), { maximumFractionDigits: 6 }) + ' ' + (S.red && S.red.moneda ? S.red.moneda.simbolo : '');
+  /** Gas y coste aproximados de lo que falta. La extensión y el tesoro se simulan; el núcleo
+   *  necesita la extensión ya puesta (su constructor la comprueba), así que sin ella se calcula
+   *  por tamaño a partir de la extensión. Solo orienta la revisión: si falla, no para nada. */
+  async function presupuesto(cod, faltan, dueno, d, pasosConfig) {
+    try {
+      const simular = async (cual) => {
+        const p = pieza(cod, cual, dueno, d);
+        const req = await new (E().ContractFactory)(p.abi, p.bytecode).getDeployTransaction(...p.args);
+        return BigInt(await S.provider.estimateGas({ from: S.account, data: req.data }));
+      };
+      let gas = BigInt(pasosConfig) * 70000n, gasExt = null;
+      for (const k of faltan) {
+        if (k === 'items' && !d.extension) {
+          gasExt = gasExt || await simular('extension');
+          gas += (gasExt * BigInt(cod.InvoiceSystemV4.bytecode.length)) / BigInt(cod.InvoiceSystemV4.extension.bytecode.length);
+        } else {
+          const g = await simular(k);
+          if (k === 'extension') gasExt = g;
+          gas += g;
+        }
+      }
+      const [precio, saldo] = await Promise.all([S.provider.send('eth_gasPrice', []), S.provider.getBalance(S.account)]);
+      return { gas, coste: gas * BigInt(precio), saldo };
+    } catch (_) { return null; }
+  }
+  async function desplegarTodo() {
+    if (S.busy) throw new Error(t('Another transaction is in progress.'));
+    if (!S.account) { await arrancar(true); if (!S.account) return; }
+    if (S.red && S.chainId !== S.red.chainId) {
+      // Cambiar de red es su propia ventana de la cartera, y la consola se recarga con la red
+      // nueva y lo apuntado en ella: luego se vuelve a pulsar.
+      await cambiarRed();
+      if (S.red && S.chainId !== S.red.chainId) throw new Error(t('Switch the wallet to') + ' ' + S.red.nombre + ' ' + t('and press the button again.'));
+      aviso(t('Network switched. Press the button again to deploy.'), 'ok');
+      return;
+    }
+    requiere();
+    const cod = await codigoListo();
+    await depurarDespliegue();
+    const red = S.chainId, gen = S.gen, r = S.red || {};
+    const dueno = direccion($('v4-dep-owner').value, 'Owner of the new contracts');
+    const quiere = { tesoro: $('v4-auto-tres').checked, rol: $('v4-auto-role').checked, contadores: $('v4-auto-track').checked, registro: $('v4-auto-txlog').checked };
+    const relayer = quiere.rol ? direccion($('v4-dep-relayer').value, 'Game relayer') : '';
+    const d = cfg(red).desplegado || {};
+    const esDueno = dueno === S.account;
+    const faltan = ['extension', 'items', ...(quiere.tesoro ? ['tesoro'] : [])].filter((k) => !d[k]);
+    // Lo que ya está hecho en un contrato desplegado antes no se vuelve a firmar.
+    let previo = { roles: 0, tracking: false, txLog: false };
+    if (d.items) {
+      const c0 = new (E().Contract)(d.items, ABI.InvoiceSystemV4.abi, S.provider);
+      const [ro, st] = await Promise.all([relayer ? c0.rolesOf(relayer) : 0n, c0.stats()]);
+      previo = { roles: Number(ro), tracking: !!st.tracking, txLog: !!st.txLog };
+    }
+    const config = ['rol', 'contadores', 'registro'].filter((k) => quiere[k] && !(k === 'rol' ? previo.roles & 2 : k === 'contadores' ? previo.tracking : previo.txLog));
+    if (!faltan.length && !config.length) {
+      aviso(t('Everything is already deployed and configured on this network.'), 'ok');
+      pintarDespliegue();
+      return;
+    }
+    const nombres = (ids) => ids.map(nombrePaso).join(' · ') || '—';
+    const pres = await presupuesto(cod, faltan, dueno, d, esDueno ? config.length : 0);
+    if (gen !== S.gen) throw new Error(t('The wallet or the contract changed. Review it again.'));
+    const prueba = !r.entorno || ['testnet', 'devnet', 'local'].includes(r.entorno);
+    const avisos = [t('This creates NEW contracts. The game keeps using its current one until the backend is changed.')];
+    if (config.length && !esDueno) avisos.push(t('The owner is another wallet: the relayer role and the counters have to be signed from it.'));
+    if (pres && pres.saldo < pres.coste) avisos.push(t('The wallet balance may not be enough for everything.'));
+    if (!prueba) avisos.push(t('This network is not a test network.'));
+    const ok = await revisar({
+      titulo: t('Deploy everything on') + ' ' + (r.nombre || String(red)),
+      lista: [
+        ['Network', (r.nombre || red) + ' (' + red + ')' + (r.entorno ? ' · ' + r.entorno : '')],
+        ['From', S.account], ['Owner', dueno], ...(relayer ? [['Game relayer', relayer]] : []),
+        ['To deploy', nombres(faltan)],
+        ...(['extension', 'items', 'tesoro'].some((k) => d[k]) ? [['Already deployed', nombres(['extension', 'items', 'tesoro'].filter((k) => d[k]))]] : []),
+        ['Then', esDueno ? nombres(config) : '—'],
+        ...(pres ? [['Estimated gas', '≈ ' + num(pres.gas)], ['Estimated cost', '≈ ' + monedas(pres.coste)], ['Wallet balance', monedas(pres.saldo)]] : []),
+      ],
+      peligro: avisos.join(' '), palabra: prueba ? '' : 'DEPLOY', ok: 'Sign them one by one',
+    });
+    if (!ok) return;
+    ocupado(true);
+    const serie = { gen };
+    auto.red = red; auto.estado = {}; auto.nota = {};
+    let paso = '', terminado = false;
+    try {
+      for (const k of ['extension', 'items', 'tesoro']) {
+        if (k === 'tesoro' && !quiere.tesoro) { marcarAuto(k, 'skip'); continue; }
+        const hay = (cfg(red).desplegado || {})[k];
+        if (hay) { marcarAuto(k, 'ya', linkDir(hay)); continue; }
+        paso = k; marcarAuto(k, 'run');
+        marcarAuto(k, 'hecho', linkDir(await desplegarUno(k, dueno, gen, cod, red)));
+      }
+      paso = '';
+      const core = new (E().Contract)((cfg(red).desplegado || {}).items, ABI.InvoiceSystemV4.abi, S.provider);
+      if (relayer) setCfg({ desplegado: { ...(cfg(red).desplegado || {}), relayer } }, red);
+      const soloDueno = t('only the owner can sign it');
+      if (!quiere.rol) marcarAuto('rol', 'skip');
+      else {
+        const actuales = Number(await core.rolesOf(relayer));
+        if (actuales & 2) marcarAuto('rol', 'ya', linkDir(relayer));
+        else if (!esDueno) marcarAuto('rol', 'skip', soloDueno);
+        else {
+          paso = 'rol'; marcarAuto('rol', 'run');
+          // Se añade el bit: setRoles pone la máscara entera.
+          const rc = await enviar({ cual: core, fn: 'setRoles', args: [relayer, actuales | 2], titulo: nombrePaso('rol'), sinRevisar: true, serie });
+          marcarAuto('rol', 'hecho', linkTx(rc.hash));
+        }
+      }
+      const st = await core.stats();
+      for (const [id, fn, encendido] of [['contadores', 'setUsageTracking', !!st.tracking], ['registro', 'setTxLog', !!st.txLog]]) {
+        paso = '';
+        if (!quiere[id]) { marcarAuto(id, 'skip'); continue; }
+        if (encendido) { marcarAuto(id, 'ya'); continue; }
+        if (!esDueno) { marcarAuto(id, 'skip', soloDueno); continue; }
+        paso = id; marcarAuto(id, 'run');
+        const rc = await enviar({ cual: core, fn, args: [true], titulo: nombrePaso(id), sinRevisar: true, serie });
+        marcarAuto(id, 'hecho', linkTx(rc.hash));
+      }
+      paso = '';
+      setCfg({ desplegado: { ...(cfg(red).desplegado || {}), completo: Date.now() } }, red);
+      terminado = true;
+    } catch (e) {
+      if (paso) marcarAuto(paso, 'fallo');
+      aviso(t('Stopped') + (paso ? ' (' + nombrePaso(paso) + ')' : '') + ': ' + motivo(e) + ' · ' + t('Press the button again to continue from there.'), 'error');
+    } finally {
+      ocupado(false);
+      pintarDespliegue();
+    }
+    if (!terminado) return;
+    // La consola pasa a los contratos nuevos: la migración (lo siguiente) se hace sobre ellos.
+    if (S.chainId === red) await usarDesplegados().catch(falloAdemas);
+    const delDueno = !esDueno && ['rol', 'contadores', 'registro'].some((k) => quiere[k] && auto.estado[k] === 'skip');
+    aviso(t(delDueno
+      ? 'Deployed. From the owner wallet, give the relayer the Operator role and turn on the counters (Roles & ownership, Transactions & batches).'
+      : 'Deployment finished. The console now uses the new contracts. Copy the data for the backend below.'), 'ok');
+  }
+  /** Olvida lo apuntado en esta red para desplegar otro juego de contratos (la cadena no cambia). */
+  async function nuevoDespliegue() {
+    if (S.busy) throw new Error(t('Another transaction is in progress.'));
+    const d = cfg().desplegado || {};
+    if (!(d.extension || d.items || d.tesoro)) return;
+    const ok = await revisar({ titulo: t('Start a new deployment'),
+      lista: [['Network', S.red ? S.red.nombre + ' (' + S.chainId + ')' : String(S.chainId)], ['Items contract', d.items || '—'], ['Extension', d.extension || '—'], ['Treasury', d.tesoro || '—']],
+      peligro: 'The console forgets these addresses; nothing changes on the chain. The next deployment creates new contracts.', ok: 'Forget them' });
+    if (!ok) return;
+    setCfg({ desplegado: d.relayer ? { relayer: d.relayer } : {} });
+    auto.estado = {}; auto.nota = {};
+    pintarDespliegue();
+  }
+
+  // ------------------------------------------------------------------ DATOS PARA EL BACKEND
+  /* Lo que el administrador le pasa a Claude para cambiar el servidor: las direcciones con su
+     bloque y su tx (la auditoría de la cadena empieza en el despliegue), el relayer con sus
+     roles y los contadores LEÍDOS de la cadena, y la compilación (el sha-256 dice que los ABI
+     que ya tiene el servidor son de este mismo código). Sin secretos. Las claves que el
+     servidor ya lee se llaman como en su .env (ITEM_CONTRACT_ADDRESS, LITVM_AUDIT_…). */
+  let pintaBackend = 0;
+  async function pintarDatosBackend() {
+    const red = S.chainId, d = cfg(red).desplegado || {}, mio = ++pintaBackend;
+    $('v4-backend').hidden = !d.items;
+    if (!d.items) { S.datosBackend = null; return; }
+    let roles = null, st = null;
+    if (S.provider && ABI) {
+      try {
+        const c = new (E().Contract)(d.items, ABI.InvoiceSystemV4.abi, S.provider);
+        [roles, st] = await Promise.all([d.relayer ? c.rolesOf(d.relayer) : null, c.stats()]);
+      } catch (_) { /* sin lectura: «?» en lo que no se sabe */ }
+    }
+    if (mio !== pintaBackend || red !== S.chainId) return;
+    S.datosBackend = datosBackend(d, roles, st);
+    $('v4-backend-data').textContent = textoBackend(S.datosBackend);
+  }
+  function datosBackend(d, roles, st) {
+    const r = S.red || {};
+    const contrato = (k) => (d[k] ? { address: d[k], block: d[k + 'Bloque'] ?? null, deployTx: d[k + 'Tx'] || null, ...(d[k + 'Dueno'] ? { owner: d[k + 'Dueno'] } : {}) } : null);
+    return {
+      project: 'Grassland Forest', contractVersion: 4, generatedAt: new Date().toISOString(),
+      network: { name: r.nombre || '', environment: r.entorno || '', chainId: S.chainId, publicRpc: (r.rpcUrls || [])[0] || '', explorer: r.explorerUrl || '' },
+      contracts: { items: contrato('items'), extension: contrato('extension'), treasury: contrato('tesoro') },
+      deployedBy: d.por || null,
+      relayer: d.relayer ? { address: d.relayer, roles: roles == null ? null : ROLES.filter(([b]) => Number(roles) & b).map(([, n]) => n) } : null,
+      usageTracking: st ? !!st.tracking : null,
+      txRecord: st ? !!st.txLog : null,
+      build: { compiler: ABI ? ABI.compilador : '', itemsSourceSha256: ABI ? ABI.InvoiceSystemV4.sourceSha256 : '', treasurySourceSha256: ABI && ABI.GrasslandTreasuryV4 ? ABI.GrasslandTreasuryV4.sourceSha256 : '' },
+    };
+  }
+  function textoBackend(x) {
+    const onOff = (v) => (v == null ? '?' : v ? 'on' : 'off');
+    const c = x.contracts, n = x.network;
+    return [
+      '# Grassland Forest · ' + t('v4 contracts · data for the backend'),
+      '# ' + t('Network') + ': ' + n.name + (n.environment ? ' (' + n.environment + ')' : '') + ' · ' + t('chain') + ' ' + n.chainId + (n.explorer ? ' · ' + n.explorer : ''),
+      '# ' + new Date(x.generatedAt).toLocaleString(lang()) + ' · ' + t('No secrets: only public addresses and numbers.'),
+      'GF_CHAIN_ID=' + n.chainId,
+      'ITEM_CONTRACT_ADDRESS=' + c.items.address,
+      'GF_V4_ITEMS_BLOCK=' + (c.items.block ?? ''),
+      'LITVM_AUDIT_DEPLOYMENT_TX_HASH=' + (c.items.deployTx || ''),
+      'GF_V4_EXTENSION_ADDRESS=' + (c.extension ? c.extension.address : ''),
+      'GF_V4_TREASURY_ADDRESS=' + (c.treasury ? c.treasury.address : ''),
+      'GF_V4_TREASURY_BLOCK=' + (c.treasury && c.treasury.block != null ? c.treasury.block : ''),
+      'GF_V4_OWNER=' + (c.items.owner || ''),
+      'GF_V4_DEPLOYER=' + (x.deployedBy || ''),
+      'GF_V4_RELAYER=' + (x.relayer ? x.relayer.address : ''),
+      'GF_V4_RELAYER_ROLES=' + (!x.relayer ? '' : x.relayer.roles == null ? '?' : x.relayer.roles.join('+') || 'none'),
+      'GF_V4_USAGE_TRACKING=' + onOff(x.usageTracking),
+      'GF_V4_TX_RECORD=' + onOff(x.txRecord),
+      'GF_V4_COMPILER=' + x.build.compiler,
+      'GF_V4_SOURCE_SHA256=' + x.build.itemsSourceSha256,
+    ].join('\n');
+  }
+  async function copiarDatos() {
+    const pre = $('v4-backend-data'), txt = pre.textContent;
+    if (!txt) return;
+    try {
+      await navigator.clipboard.writeText(txt);
+      aviso(t('Copied. Paste it in the chat with Claude.'), 'ok');
+    } catch (_) {
+      // Dentro del centro de control el portapapeles puede estar bloqueado: queda seleccionado.
+      const rango = document.createRange(); rango.selectNodeContents(pre);
+      const sel = root.getSelection(); sel.removeAllRanges(); sel.addRange(rango);
+      pre.focus();
+      aviso(t('The browser did not let the page copy. The text is selected: press Ctrl+C.'));
+    }
+  }
+  /** Los ABI como los lee el servidor (abis/<nombre>.json, la lista sola). El del núcleo lleva
+   *  también las funciones de la extensión, que se llaman en su misma dirección. */
+  function descargarAbis() {
+    if (!ABI) return;
+    descargar('InvoiceSystemV4.json', ABI.InvoiceSystemV4.abi);
+    if (ABI.GrasslandTreasuryV4) setTimeout(() => descargar('GrasslandTreasuryV4.json', ABI.GrasslandTreasuryV4.abi), 600);
+  }
+  /** El relayer del juego, preguntado al servidor con la sesión de administración, si el campo
+   *  está vacío: escribirlo a mano es donde se cuela una dirección equivocada. */
+  let relayerPedido = false;
+  async function relayerDelServidor() {
+    const s = root.GFAdminSession;
+    if (relayerPedido || $('v4-dep-relayer').value || !s || typeof s.request !== 'function') return;
+    relayerPedido = true;
+    try {
+      const r = await s.request('/api/admin/red');
+      if (r && E().isAddress(r.relayer || '') && !$('v4-dep-relayer').value) {
+        $('v4-dep-relayer').value = E().getAddress(r.relayer);
+        $('v4-dep-relayer-hint').hidden = false;
+      }
+    } catch (_) { /* sin sesión o servidor sin esa ruta: se escribe a mano */ }
   }
 
   // ------------------------------------------------------------------ ACTIVIDAD
@@ -1451,6 +1930,10 @@
   $('v4-unpause').addEventListener('click', accion(async () => { if (await enviar({ fn: 'unpause', titulo: t('Resume contract') })) await refrescarEstado(); }));
   $('v4-tracking-toggle-1').addEventListener('click', accion(alternarContador));
   $('v4-tracking-toggle').addEventListener('click', accion(alternarContador));
+  $('v4-txlog-toggle').addEventListener('click', accion(alternarRegistro));
+  $('v4-txlog-newer').addEventListener('click', () => paginaTx(1));
+  $('v4-txlog-older').addEventListener('click', () => paginaTx(-1));
+  $('v4-txlog-reload').addEventListener('click', accion(refrescarEstado));
   // Roles
   $('v4-role-save').addEventListener('click', accion(() => guardarRoles($('v4-role-addr').value, Array.from(document.querySelectorAll('#v4-role-checks input:checked')).reduce((a, x) => a | Number(x.value), 0))));
   $('v4-owner-transfer').addEventListener('click', accion(async () => {
@@ -1528,6 +2011,12 @@
   $('v4-dep-tres').addEventListener('click', accion(() => desplegar('tesoro')));
   $('v4-dep-role').addEventListener('click', accion(rolRelayer));
   $('v4-dep-use').addEventListener('click', accion(usarDesplegados));
+  $('v4-auto-go').addEventListener('click', accion(desplegarTodo));
+  $('v4-auto-reset').addEventListener('click', accion(nuevoDespliegue));
+  $('v4-backend-copy').addEventListener('click', accion(copiarDatos));
+  $('v4-backend-json').addEventListener('click', accion(() => { if (S.datosBackend) descargar('grassland-v4-backend-' + S.datosBackend.network.chainId + '.json', S.datosBackend); }));
+  $('v4-backend-abi').addEventListener('click', accion(descargarAbis));
+  $('v4-dep-relayer').addEventListener('input', () => { $('v4-dep-relayer-hint').hidden = true; });
   // Actividad
   $('v4-act-clear').addEventListener('click', () => { guardar(CLAVE_DIARIO, diario().filter((x) => x.estado === 'pending')); pintarActividad(); });
   root.addEventListener('gf-red', accion(() => arrancar(false)));

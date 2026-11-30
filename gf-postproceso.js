@@ -200,8 +200,38 @@
    * sigue costando registros, y en una GPU de móvil eso se nota. Dos programas
    * distintos y cada uno paga solo lo suyo.
    */
+  /* (2026-11-30) EL GRANO Y LAS GPU DE 16 BITS — "el juego se ve cortado en diagonal".
+
+     En Linux con Brave la pantalla salía negra por encima de una recta inclinada que
+     bajaba durante un segundo y volvía a subir, como una persiana que se quiere cerrar.
+     Era el grano: el ruido recibía la posición en PÍXELES y hacía
+         dot(p, vec2(12.9898, 78.233))
+     en `mediump`. Donde mediump es media precisión de verdad (Mesa por Vulkan, Mali,
+     Adreno, Apple…) el máximo es 65 504: en la parte alta de una pantalla de 1080 ese
+     producto ya pasa, sale infinito, sin(infinito) es NaN y el píxel sale negro. La
+     frontera 12,99·x + 78,23·y = 65 504 es una recta de pendiente 0,166 — la de las
+     capturas — y el desfase `fract(t)·371` la va bajando cada segundo. En Windows no se
+     ve nunca porque ANGLE/D3D calcula mediump con 32 bits.
+
+     Arreglo: el ruido va en `highp` donde el fragment shader lo tiene (casi todas las
+     GPU) y la coordenada se envuelve en una baldosa antes del producto, así que ni en
+     16 bits pasa de 251·91,2 ≈ 22 900. Sin highp no hay grano: es un detalle de
+     película, y sin precisión solo daría una capa fija. tools/postproceso-precision.test.cjs
+     emula la media precisión: no lo quites sin ver esa prueba en rojo.
+
+     `uv` también va en highp donde se puede (el vertex shader de Phaser ya lo da así):
+     en 16 bits, uv·resolución solo tiene pares a partir de 2048 px, y dos píxeles
+     vecinos sacaban el mismo grano (y las lecturas de textura bailaban medio píxel). */
+  var RUIDO_BALDOSA = '251.0';
+
   function fuente(conTaps) {
     return [
+      '#ifdef GL_FRAGMENT_PRECISION_HIGH',
+      '#define GF_RUIDO highp',
+      '#define GF_UV highp',
+      '#else',
+      '#define GF_UV mediump',
+      '#endif',
       'precision mediump float;',
       'uniform sampler2D uMainSampler;',
       'uniform vec2  uResolucion;',
@@ -212,14 +242,17 @@
       'uniform vec4  uTinte;',        // rgb + cuánto
       'uniform vec3  uAjuste;',       // saturación, contraste, brillo
       'uniform vec3  uExtras;',       // destello, grano, aberración
-      'varying vec2 outTexCoord;',
+      'varying GF_UV vec2 outTexCoord;',
       '',
-      'float ruido(vec2 p) {',
+      '#ifdef GF_RUIDO',
+      'GF_RUIDO float ruido(GF_RUIDO vec2 p) {',
+      '  p = mod(p, ' + RUIDO_BALDOSA + ');',
       '  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);',
       '}',
+      '#endif',
       '',
       'void main() {',
-      '  vec2 uv = outTexCoord;',
+      '  GF_UV vec2 uv = outTexCoord;',
       /* La distancia al centro, corregida por la forma de la pantalla. Sin
          corregir, en una pantalla ancha la viñeta sale ovalada y el desenfoque
          entra antes por arriba que por los lados. */
@@ -300,10 +333,12 @@
       /* GRANO. Barato, temporal (cambia cada fotograma) y sin él los
          degradados grandes —la cortina de tormenta, la capa de noche— salen a
          bandas en cuanto la pantalla es grande. */
+      '#ifdef GF_RUIDO',
       '  if (uExtras.y > 0.0001) {',
       '    float g2 = ruido(uv * uResolucion + fract(uTiempo * 0.001) * 371.0) - 0.5;',
       '    col.rgb += g2 * uExtras.y;',
       '  }',
+      '#endif',
       '',
       '  gl_FragColor = vec4(clamp(col.rgb, 0.0, 1.0), 1.0);',
       '}'
